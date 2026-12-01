@@ -25,6 +25,7 @@ Start the backend first, from the repository root: `uv run poe serve`.
 |---|---|
 | `src/App.tsx` | The app: chat, Tools list, each Tool's panel, Settings. |
 | `src/dftWorkbench.ts`, `src/dftDraftSync.ts`, `src/dftReview.ts` | DFT Workbench: driving the embedded Workbench, keeping it in step with the chat's draft on the server, and the review card in the chat. |
+| `src/mlipPlayground.ts` | MLIP Playground's panel state, and how a chat run updates it. |
 | `src/utils/structureFiles.ts` | The chat's structure files: uploads, attachments and fetched structures. |
 | `src/components/` | Components shared across panels. |
 | `vendor/` | The goldilocks-core Workbench, as a pinned npm tarball (`uv run poe bump-core` replaces it). |
