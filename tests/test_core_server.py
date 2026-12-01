@@ -36,8 +36,8 @@ def test_checkout_mode_always_requests_the_http_extra() -> None:
 
 def test_pypi_mode_installs_assets_then_serves() -> None:
     uvx = f"uvx --from {shlex.quote(core_server.CORE_PYPI_REQUIREMENT)} goldilocks"
-    # Assets first, the way checkout mode's `poe serve` does: the Workbench
-    # sends fetch_missing=false, so a machine without them gets HTTP 424.
+    # Assets first, the way checkout mode's `poe serve` does: requests can't
+    # install them, so a machine without them gets HTTP 424.
     assert core_server._spawn_command(None) == [
         "sh",
         "-c",

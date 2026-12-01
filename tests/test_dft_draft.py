@@ -239,7 +239,6 @@ def test_a_request_sends_only_the_overrides_its_task_reads() -> None:
         "hpc": None,
         "overrides": {read_by_scf: 1, "is_metal": True},
     }
-    assert "fetch_missing" not in request
 
 
 def test_structure_requests_and_keys() -> None:

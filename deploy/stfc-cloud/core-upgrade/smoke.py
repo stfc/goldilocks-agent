@@ -51,7 +51,6 @@ for task in ("scf_single_point", "phonon"):
             "task": task,
             "hpc": None,
             "overrides": {},
-            "fetch_missing": False,
         },
     )
     records = result["records"]

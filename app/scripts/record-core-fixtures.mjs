@@ -44,7 +44,6 @@ const compute = {
   task: capabilities.tasks[0].id,
   hpc: null,
   overrides: {},
-  fetch_missing: false,
 };
 // A draft core lets through /explain but blocks from generating input files:
 // `isolation=slab` needs vacuum, which a bulk structure doesn't have, so the
