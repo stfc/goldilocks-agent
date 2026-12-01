@@ -6314,6 +6314,37 @@ export default function App() {
           line-height: 1.8;
         }
 
+        /* The chat's action cards: a confirmation before an MLIP run, and a
+           bundle's Download. The buttons sit on their own row: the Download
+           is a link, whose padding would otherwise overlap the label line. */
+        .confirmation-card {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 8px;
+        }
+
+        .confirmation-card-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+
+        .confirmation-card-actions .primary-btn.compact {
+          display: inline-flex;
+          align-items: center;
+          padding: 7px 14px;
+          border-radius: 10px;
+          font-size: 13px;
+          line-height: 1.4;
+          text-decoration: none;
+        }
+
+        .confirmation-card-resolved {
+          font-size: 13px;
+          color: var(--muted);
+        }
+
         .confirmation-card-note {
           margin-top: 6px;
           font-size: 13px;
