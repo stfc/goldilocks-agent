@@ -95,9 +95,13 @@ def _cap_gpu_memory(gib: float) -> None:
 
 
 def _out_of_gpu_memory(exc: Exception) -> bool:
-    import torch
-
-    return isinstance(exc, torch.OutOfMemoryError)
+    """Whether `exc` is the allocator refusing memory. MACE's model is
+    TorchScript, which reraises torch's `OutOfMemoryError` as a plain
+    `RuntimeError` with the original message (seen on the A100,
+    2026-12-01), so the message decides."""
+    return type(exc).__name__ == "OutOfMemoryError" or (
+        "CUDA out of memory" in str(exc)
+    )
 
 
 def _make_first_to_kill() -> None:

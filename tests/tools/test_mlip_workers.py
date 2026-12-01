@@ -370,3 +370,42 @@ def test_a_cancelled_wait_holds_no_room(monkeypatch: pytest.MonkeyPatch) -> None
         assert capacity.jobs == 0 and capacity.reserved == 0.0
 
     asyncio.run(scenario())
+
+
+def _worker_module():
+    """`mlip-cli/worker.py`, loaded from its path: its top level needs only
+    the standard library and numpy, both in the agent's environment."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[2] / "mlip-cli" / "worker.py"
+    spec = importlib.util.spec_from_file_location("mlip_worker", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class OutOfMemoryError(RuntimeError):
+    """Stands in for torch's, which the agent's environment doesn't have."""
+
+
+@pytest.mark.parametrize(
+    ("exc", "out_of_memory"),
+    [
+        (OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB"), True),
+        # MACE is TorchScript, which reraises the allocator's refusal as a
+        # plain RuntimeError (seen on the A100, 2026-12-01).
+        (
+            RuntimeError(
+                "The following operation failed in the TorchScript interpreter.\n"
+                "RuntimeError: CUDA out of memory. Tried to allocate 610.00 MiB. "
+                "1.50 GiB allowed;"
+            ),
+            True,
+        ),
+        (ValueError("unreadable structure"), False),
+    ],
+)
+def test_a_job_past_its_gpu_share_is_recognised(exc, out_of_memory: bool) -> None:
+    """So the user reads which share the calculation outgrew, not a
+    TorchScript traceback."""
+    assert _worker_module()._out_of_gpu_memory(exc) is out_of_memory

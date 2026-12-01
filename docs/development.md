@@ -145,8 +145,9 @@ Limits (#20, `tools/mlip_playground/limits.py`):
   `GOLDILOCKS_AGENT_MLIP_MAX_JOBS`, or waits up to a minute, then gets 429.
 - The shared deployment refuses MLIP without `cuda` and a pool.
 
-The reservation's constants come from a measurement on the A100
-(`deploy/stfc-cloud/README.md`, "MLIP on the GPU").
+The reservation's constants come from a measurement on the A100 on
+2026-12-01 (`deploy/stfc-cloud/README.md`, "MLIP on the GPU"); re-measure
+after changing the model, janus-core or torch.
 
 `mlip-cli/pyproject.toml` pins janus-core, because `worker.py` calls that
 version's API with the `janus` CLI's defaults. To bump it: change the pin,

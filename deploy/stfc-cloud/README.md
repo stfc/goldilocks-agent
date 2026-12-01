@@ -345,6 +345,27 @@ python3 summarize.py out
 It should end with `== MEASURE DONE` before `summarize.py`. Afterwards:
 `cd ~ && git -C ~/goldilocks-agent worktree remove --force /tmp/mlip-measure`.
 
+**Measured on 2026-12-01** (core 0.3.3, torch 2.14 with CUDA 13 for MLIP,
+which the driver runs):
+
+- **MLIP's worker.**
+  - A waiting worker holds 592 MiB.
+  - A job peaks at 595 MiB + 0.951 MiB per atom + 0.0477 MiB per pair within 6 Å, within 1.5% for rock salt and fcc Cu of 8–512 atoms. Every calculation type peaks as a single point of the cell it evaluates.
+  - 500-atom fcc Cu peaks at 2.9 GiB.
+  - Host RSS is 1.6–1.9 GB per worker.
+  - A job capped at 1.5 GiB failed alone while another ran.
+- **goldilocks-core.**
+  - 5.4 GiB during a 200-atom /explain.
+  - 13.4 GiB during a ranking of 200-atom bcc Fe (8 candidates, 21 s), because is_magnetic's worker keeps its cache from the /explain.
+  - Its GPU processes' RSS peaked at 4.9 GB.
+- **Ollama:** 36.9 GiB.
+- **What this leaves:**
+  - a pool of 80 − 36.9 − 13.4 − 2 (margin) ≈ 27 GiB;
+  - at the 32 GiB container limit, RAM allows 12 jobs next to core, the agent and two standbys.
+- **Settings for #160:**
+  - `GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB=27`, `GOLDILOCKS_AGENT_MLIP_MAX_JOBS=8`, `GOLDILOCKS_AGENT_MLIP_STANDBYS=2`.
+  - Eight 500-atom jobs fit the pool at the worst case, with RAM to spare. More concurrent jobs would mostly slow each other, and chats, on the one GPU.
+
 ## Verifying
 
 From the STFC network:

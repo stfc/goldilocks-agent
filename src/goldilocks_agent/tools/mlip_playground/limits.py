@@ -32,18 +32,22 @@ MAX_NEB_IMAGES = 15
 # MACE-MP small's cutoff (`r_max`), Å.
 MACE_CUTOFF = 6.0
 
-# GiB. Provisional, from a Mac CPU (2026-12-01): a forward and backward pass
-# grew RSS by ~1.5 MiB per atom and ~0.055 MiB per pair, which the GPU's
-# caching allocator rounds up (x1.5 assumed). BASE is one worker's CUDA
-# context, model and allocator. To be replaced by the A100 measurement
-# (deploy/stfc-cloud/mlip-gpu-measure/).
-_BASE_GIB = 1.0
-_PER_ATOM_GIB = 1.5 * 1.5 / 1024
-_PER_PAIR_GIB = 0.055 * 1.5 / 1024
+# GiB, measured on the A100 on 2026-12-01 (deploy/stfc-cloud/mlip-gpu-measure/,
+# MACE-MP small, float64, torch 2.14 CUDA 13): a worker's peak GPU memory, as
+# nvidia-smi reports it, was 595 MiB + 0.951 MiB per atom + 0.0477 MiB per
+# pair within 1.5% for rock salt and fcc Cu of 8-512 atoms. Geomopt, EoS,
+# phonons and NEB peaked exactly as a single point of the cell they
+# evaluate. 500-atom fcc Cu peaked at 2,940 MiB. BASE is the worker's CUDA
+# context and model, the same as a standby's footprint (592 MiB).
+_BASE_GIB = 0.581
+_PER_ATOM_GIB = 0.000929
+_PER_PAIR_GIB = 0.0000466
+# The largest measured/predicted ratio was 1.015; the margin also covers
+# structures unlike those measured.
 _MARGIN = 1.2
 # A standby worker's GPU memory while it waits: CUDA context and model, its
-# warm-up's cache emptied. Provisional, as above.
-STANDBY_GIB = 1.0
+# warm-up's cache emptied. Measured 592 MiB on the A100, 2026-12-01.
+STANDBY_GIB = 0.6
 
 
 class MlipRequestRejected(RuntimeError):
