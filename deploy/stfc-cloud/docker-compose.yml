@@ -43,12 +43,22 @@ services:
       # Materials Project, whatever key it has (Junwen, 2026-11-11;
       # materials_project_skip_reason() in tools/structure_search/query.py).
       # The local version searches it with the user's own key.
-      # MLIP Playground is offered by the local version only (2026-11-09,
-      # mlip_playground_offered() in src/goldilocks_agent/tools/__init__.py):
-      # with GOLDILOCKS_AGENT_SHARED_DEPLOYMENT set, its routes 404 and the
-      # chat model never sees its tools, whatever this opt-in says. Keep it
-      # (and both mlip_cli_venv lines below) commented out here.
-      # GOLDILOCKS_AGENT_MLIP_ENABLED: "1"
+      # MLIP Playground (#160), on the GPU with a budget (README.md "The
+      # GPU"; the numbers come from RECORDS.md "MLIP Playground's GPU
+      # budget", 2026-12-01). The shared deployment refuses MLIP runs without
+      # cuda and a pool. Each run reserves GPU memory from its structure's
+      # atoms and atom pairs and is capped there; one that doesn't fit under
+      # the pool and the job limit waits up to a minute, then gets 429. The
+      # pool is what Ollama (36.9 GiB) and core at its 200-atom limit
+      # (13.4 GiB) leave, less a 2 GiB margin. Eight jobs at 500 atoms fit it
+      # at the worst case, and RAM allows 12 within the 32 GB limit below.
+      # The environment is in the mlip_cli_venv volume, the MACE model in
+      # goldilocks_home.
+      GOLDILOCKS_AGENT_MLIP_ENABLED: "1"
+      GOLDILOCKS_AGENT_MLIP_DEVICE: cuda
+      GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB: "27"
+      GOLDILOCKS_AGENT_MLIP_MAX_JOBS: "8"
+      GOLDILOCKS_AGENT_MLIP_STANDBYS: "2"
       # DFT Workbench's backend: goldilocks-core from PyPI, the release in
       # core_pin.json, installed by `uvx` into uv's cache in goldilocks_home
       # (README.md "Upgrading goldilocks-core"). Not a checkout since core
@@ -74,12 +84,12 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - goldilocks_home:/home/goldilocks
-      # - mlip_cli_venv:/app/mlip-cli/.venv   # MLIP Playground, see above
+      - mlip_cli_venv:/app/mlip-cli/.venv
     depends_on:
       - ollama
-    # The same GPU as Ollama's (one A100, shared): mMACE's models take about
-    # 1 GB of its memory, and a ranking up to about 8 GB at core's 200-atom
-    # limit, next to Ollama's 38 of 80 GB.
+    # The same GPU as Ollama's (one A100, 80 GB, shared): Ollama holds about
+    # 37 GiB, core's mMACE up to 13.4 GiB at its 200-atom limit, and MLIP
+    # Playground at most its 27 GiB pool (above).
     deploy:
       resources:
         reservations:
@@ -211,6 +221,6 @@ services:
 
 volumes:
   goldilocks_home:
-  # mlip_cli_venv:   # MLIP Playground, see the agent service's environment
+  mlip_cli_venv:
   ollama_data:
   hf_cache:

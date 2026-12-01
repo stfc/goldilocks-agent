@@ -18,6 +18,11 @@ ranges. Before the site reopened to the internet on 2026-11-11:
 - nginx rate-limits chat, `/run`, ranking submissions and core's analysis
   routes.
 
+MLIP Playground came back to the website with #160: on the GPU, where each
+calculation reserves and is capped at its share of a fixed pool, with at most
+eight at once and a 500-atom limit. `mlip_smoke.py --burst 25` replays the
+incident.
+
 ## mMACE on the GPU
 
 mMACE moved from the CPU to the A100 on 2026-11-11.

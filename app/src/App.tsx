@@ -184,6 +184,9 @@ function rehydrateMessages(rawMessages) {
   const messages = [];
   for (const m of rawMessages) {
     if (m.role === "tool") {
+      // A structure file the call added to the chat (#160).
+      const added = fetchedStructureMessage(m.file);
+      if (added) messages.push(added);
       const toolName = toolNameByCallId.get(m.tool_call_id);
       if (toolName === "dft_download_bundle" || REVIEW_TOOLS.has(toolName) || toolName === "get_structure") {
         try {
@@ -341,10 +344,9 @@ const LOCAL_VERSION_URL = "https://github.com/stfc/goldilocks-agent#run-it-on-yo
 // `localOnly: true` is a Tool the local version offers and the web app
 // (SHARED_DEPLOYMENT) doesn't: there it is listed in its own "Coming soon to
 // the web · in the local version now" group (Junwen, 2026-11-09; heading
-// reworded 2026-11-11). MLIP
-// Playground runs MACE on the user's own machine (the server side is gated
-// the same way: its tools are in goldilocks_agent.agent_profile.LOCAL only);
-// AiiDAlab-QE works against the user's own AiiDA profile.
+// reworded 2026-11-11). AiiDAlab-QE works against the user's own AiiDA
+// profile. MLIP Playground was local-only too until #160 put it on the
+// website's GPU (2026-12-01).
 const TOOLS = [
   {
     id: "structure-search",
@@ -365,7 +367,6 @@ const TOOLS = [
     launcherDesc: "Explore materials research with machine learning interatomic potentials",
     placeholder: "Upload structures or results to explore machine learning interatomic potential behaviour and compare predictions.",
     defaultPanel: "analysis",
-    localOnly: true,
   },
   {
     id: "dft-workbench",
@@ -634,7 +635,6 @@ const TRANSLATIONS = {
     settings_local_only_heading: "The local version, on your own computer, also has:",
     settings_local_only_models: "Claude, OpenAI or Gemini with your own API key, or Qwen3.8-27B run by Ollama on your computer",
     settings_local_only_mp: "Materials Project search, with your own free API key",
-    settings_local_only_mlip: "MLIP Playground, for MACE calculations on your structures",
     settings_local_only_chats: "Chats that stay on your computer until you delete them",
     settings_local_version_link: "Get the local version",
     settings_databases_heading: "Databases",
@@ -737,7 +737,6 @@ const TRANSLATIONS = {
     settings_local_only_heading: "La version locale, sur votre propre ordinateur, offre en plus :",
     settings_local_only_models: "Claude, OpenAI ou Gemini avec votre propre clé API, ou Qwen3.8-27B exécuté par Ollama sur votre ordinateur",
     settings_local_only_mp: "La recherche dans Materials Project, avec votre propre clé API gratuite",
-    settings_local_only_mlip: "MLIP Playground, pour des calculs MACE sur vos structures",
     settings_local_only_chats: "Des conversations conservées sur votre ordinateur jusqu'à ce que vous les supprimiez",
     settings_local_version_link: "Obtenir la version locale",
     settings_databases_heading: "Bases de données",
@@ -840,7 +839,6 @@ const TRANSLATIONS = {
     settings_local_only_heading: "Die lokale Version auf Ihrem eigenen Rechner bietet zusätzlich:",
     settings_local_only_models: "Claude, OpenAI oder Gemini mit Ihrem eigenen API-Schlüssel, oder Qwen3.8-27B, von Ollama auf Ihrem Rechner ausgeführt",
     settings_local_only_mp: "Suche in Materials Project, mit Ihrem eigenen kostenlosen API-Schlüssel",
-    settings_local_only_mlip: "MLIP Playground, für MACE-Rechnungen an Ihren Strukturen",
     settings_local_only_chats: "Unterhaltungen, die auf Ihrem Rechner bleiben, bis Sie sie löschen",
     settings_local_version_link: "Lokale Version herunterladen",
     settings_databases_heading: "Datenbanken",
@@ -943,7 +941,6 @@ const TRANSLATIONS = {
     settings_local_only_heading: "在你自己电脑上运行的本地版还提供：",
     settings_local_only_models: "Claude、OpenAI 或 Gemini（使用你自己的 API 密钥），或通过 Ollama 在你电脑上运行的 Qwen3.8-27B",
     settings_local_only_mp: "Materials Project 搜索（使用你自己的免费 API 密钥）",
-    settings_local_only_mlip: "MLIP Playground：用 MACE 计算你的结构",
     settings_local_only_chats: "对话保存在你自己的电脑上，直到你删除为止",
     settings_local_version_link: "获取本地版",
     settings_databases_heading: "数据库",
@@ -1046,7 +1043,6 @@ const TRANSLATIONS = {
     settings_local_only_heading: "La versione locale, sul tuo computer, offre anche:",
     settings_local_only_models: "Claude, OpenAI o Gemini con la tua chiave API, oppure Qwen3.8-27B eseguito da Ollama sul tuo computer",
     settings_local_only_mp: "La ricerca in Materials Project, con la tua chiave API gratuita",
-    settings_local_only_mlip: "MLIP Playground, per calcoli MACE sulle tue strutture",
     settings_local_only_chats: "Conversazioni che restano sul tuo computer finché non le elimini",
     settings_local_version_link: "Scarica la versione locale",
     settings_databases_heading: "Banche dati",
@@ -3664,6 +3660,16 @@ export default function App() {
                 };
               });
             }
+            // A structure file the call added to the chat (a MACE geometry
+            // optimisation's relaxed structure, #160) joins its structure
+            // files, as a fetched one does, for the pickers and the next tool.
+            const added = fetchedStructureMessage(payload.file);
+            if (added) {
+              replaceSession(targetSessionId, (current) => ({
+                ...current,
+                messages: [...current.messages, added],
+              }));
+            }
           } catch { /* malformed chunk -- skip */ }
           currentEventType = null;
           continue;
@@ -4843,9 +4849,8 @@ export default function App() {
               <div className="workspace-hint">
                 Plots a phonon band structure from a phonopy{" "}
                 <code>band.yaml</code>, from this chat or from your own
-                calculation
-                {/* MLIP Playground is the local version's only (agent_profile.LOCAL). */}
-                {SHARED_DEPLOYMENT ? "." : ", in the same viewer MLIP Playground's Phonons calculation opens."}
+                calculation, in the same viewer MLIP Playground's Phonons
+                calculation opens.
               </div>
               {phononResultsInChat.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
@@ -10495,7 +10500,7 @@ export default function App() {
                 // stays -- 24 h is chat_retention.py's default
                 // (GOLDILOCKS_AGENT_CHAT_RETENTION_HOURS in the STFC compose)
                 // -- and what only the local version has: cloud models, MP
-                // search (find_in_databases skips it here), MLIP Playground.
+                // search (find_in_databases skips it here), chats kept.
                 <section className="settings-section">
                   <h3>{t("settings_model_heading_shared")}</h3>
                   <p>{t("settings_model_desc_shared")}</p>
@@ -10503,7 +10508,6 @@ export default function App() {
                   <ul className="settings-list">
                     <li>{t("settings_local_only_models")}</li>
                     <li>{t("settings_local_only_mp")}</li>
-                    <li>{t("settings_local_only_mlip")}</li>
                     <li>{t("settings_local_only_chats")}</li>
                   </ul>
                   <a

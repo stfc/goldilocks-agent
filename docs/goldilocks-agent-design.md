@@ -39,7 +39,8 @@
 >   - Find in Databases ✅；
 >   - DFT Workbench ✅：内嵌 core 的 Workbench；聊天有六个**在服务端执行**的工具：`dft_open_structure`、`dft_settings`、`dft_set`、
 >     `dft_review`、`dft_download_bundle`、`dft_magnetic_orderings`（只列出，不排序），见 12.5 的 2026-11-12 补注；
->   - MLIP Playground 和 AiiDAlab-QE（原名 AiiDA）**只在本地版提供**（十二节的 2026-11-09 补注），AiiDAlab-QE 还没有后端（#84）；
+>   - MLIP Playground 线上、本地都提供（2026-12-01 起，#160，线上跑在 A100 上、有显存预算，见十二节的 2026-12-01 补注）；
+>     AiiDAlab-QE（原名 AiiDA）**只在本地版提供**（十二节的 2026-11-09 补注），还没有后端（#84）；
 >   - Post Analysis 只做了声子可视化；Beyond DFT 哪里都没开放。
 > - **DFT 草稿**：每个聊天一份，存在服务端的 `dft_drafts` 表（12.5、17.8 的修订，#142 第 1、2 阶段，2026-11-23 合并）。
 >   改动先交给 core 的 `/explain` 检查，通过了才提交。生成的 bundle 存在数据库旁边的 `bundles/<thread>/`，每个聊天最多留 5 个，
@@ -1460,7 +1461,21 @@ README 写明 Ollama 装在宿主机、不进容器（2026-09-25 实测 Docker D
 | **Post Analysis**（2026-09-15 新增）| 解析/画图/解读已有的计算结果，不限于本会话产出的 | 用 `inspect` + 十五之四的解析机制；**界面上先只是一个占位面板，功能待建**（见实施计划）|
 | **AiiDA**（2026-09-15 新增）| 浏览/监控 AiiDA 进程、状态、provenance | 走十五之一已定的"外部服务，agent 自己的工具节点调"；**界面上先只是一个占位面板，功能待建**（见实施计划）|
 
+#### ★★ 2026-12-01 补：MLIP Playground 上线；三个 Tool 怎么配合（#160）
+
+**决定（Junwen 2026-12-01）**，推翻下面 11-09 补注里"MLIP 只在本地版"那一条：
+
+- **线上提供 MLIP Playground**，面板和聊天工具都有。跑在 VM 的 A100 上，和 Ollama、core 的 mMACE 共用：显存池 27 GiB、同时 8 个计算、2 个预热 worker、最多 500 个原子（#20 的测量，`deploy/stfc-cloud/RECORDS.md`）。线上没有 cuda 和显存池时拒绝运行。
+- **网页版每轮工具调用 6 → 12**，`recursion_limit` 20 → 30。两个 profile 现在提供同样的工具，差别只剩每轮能走多远。
+- **三个 Tool 的分工**：Find in Databases 给起始结构；MLIP Playground 用 MACE 在几秒到几分钟内快速估算（预优化、EOS、声子、比较候选、NEB），不是最终答案；DFT Workbench 给 core 的设置和输入文件，用户拿去自己的 HPC 跑，网页版不跑 DFT。
+- **节奏**：网页版不复杂，但能调用这些工具，并适当引导、建议、介绍。聊天做完用户要的那一步，用一句话建议一两个下一步，让用户选；从不自己连着跑用户没要的计算。用户问"能做什么"时用几行介绍各个 Tool，每个配一个例子。空白聊天不放示例问题。
+- **搜索后由用户挑结构**：find_in_databases 之后列出候选、问用哪个，哪怕请求后面还有计算；只取用户选的那个，绝不自己挑（能量最低的也不行）。之前请求带着后续计算时（"找个 GaAs 然后设 SCF"），qwen 会直接挑一个去取（评测 F1、F4 3/3 都这样）。
+- **结构交接**：聊天里的 MACE 几何优化把优化后的结构存成聊天文件 `geo-opt-<名字>.cif`（和面板 Import 同名），存在工具消息的 `artifact` 里，模型只看到文件名（`optimised_file_name`）。`dft_open_structure` 和其他 MLIP 工具按名字打开它，各面板的选择器也列出它。之前优化后的结构不进聊天，"数据库 → MACE → DFT"在网页上接不上。
+- 每次报告 MACE 结果都说明是机器学习估算，不是 DFT。
+
 #### ★★ 2026-11-09 补：两个 Tool 只在本地版提供；AiiDA 改为 AiiDAlab-QE
+
+> 2026-12-01 起 MLIP Playground 线上也提供，见上面的补注；AiiDAlab-QE 仍只在本地版。
 
 **决定（Junwen 2026-11-09）**：
 

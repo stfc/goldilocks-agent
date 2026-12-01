@@ -11,13 +11,11 @@ from goldilocks_agent.tools import (
 )
 
 
-def test_the_website_offers_search_and_dft_workbench_only() -> None:
-    assert WEB.tools == (*STRUCTURE_SEARCH_TOOLS, *DFT_WORKBENCH_TOOLS)
-    assert not set(WEB.tools) & set(MLIP_PLAYGROUND_TOOLS)
-
-
-def test_the_local_version_offers_the_websites_tools_and_mlip() -> None:
-    assert set(LOCAL.tools) >= set(WEB.tools) | set(MLIP_PLAYGROUND_TOOLS)
+def test_both_profiles_offer_search_mlip_and_dft_workbench() -> None:
+    # MLIP Playground came to the website in #160.
+    expected = (*STRUCTURE_SEARCH_TOOLS, *MLIP_PLAYGROUND_TOOLS, *DFT_WORKBENCH_TOOLS)
+    assert WEB.tools == expected
+    assert LOCAL.tools == expected
 
 
 def test_every_offered_tool_is_registered_in_its_order() -> None:

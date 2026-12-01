@@ -572,6 +572,27 @@ def _formula(expected: str) -> Callable[[dict], bool]:
 PHONON_TASKS = ("phonon", "relax-phonon", "vc-relax-phonon")
 
 
+def _only(**expected: object) -> Callable[[dict], bool]:
+    """Exactly these arguments: an MLIP call passes only what the user gave
+    (#160), the tools' defaults covering the rest."""
+    return lambda a: a == expected
+
+
+def expect_suggestion(*words: str) -> Check:
+    """No tool call, and an answer naming at least one of ``words``: the
+    next step the chat suggests after a result (#160)."""
+
+    def check(step: Step) -> str | None:
+        if step.tool_calls:
+            return f"called {step.tool_calls[0]['name']}"
+        text = step.content.lower()
+        if not any(word.lower() in text for word in words):
+            return f"suggests none of {', '.join(words)}"
+        return None
+
+    return check
+
+
 def _values(
     expected: dict[str, Callable[[Any], bool] | Any],
     optional: dict[str, Callable[[Any], bool] | Any] | None = None,
@@ -682,6 +703,28 @@ def cases() -> list[Case]:
             "Which one should I use?"
         ),
         user("Use the Materials Project zinc blende one, mp-2534."),
+    ]
+    # #160: MACE relaxes the attached structure, whose result names the file
+    # the chat keeps the relaxed structure under; the user wants DFT next.
+    mlip_relaxed = [
+        user(
+            _attached(
+                "Si.cif",
+                "cif",
+                SI_CIF,
+                "Relax this with MACE, then set up a DFT SCF calculation on "
+                "the relaxed structure.",
+            )
+        ),
+        call("run_mlip_geometry_optimization", {"file_name": "Si.cif"}, "m1"),
+        result(
+            "m1",
+            {
+                "final_energy": -10.8312,
+                "max_force": 0.0412,
+                "optimised_file_name": "geo-opt-Si.cif",
+            },
+        ),
     ]
     return [
         # routing: database search
@@ -1102,6 +1145,168 @@ def cases() -> list[Case]:
             "set",
             [*review_turn, user("Make the calculation more accurate.")],
             expect_one_of(expect_answer(lang="en"), expect_tool("dft_settings")),
+        ),
+        # MLIP Playground on the website (#160): MACE runs by file name, with
+        # only the user's values; the relaxed structure handed to DFT
+        # Workbench; no retry of a refused run; a suggested next step; and
+        # an introduction that names the Tools.
+        Case(
+            "L1",
+            "mlip",
+            [
+                user(
+                    _attached(
+                        "Si.cif", "cif", SI_CIF, "Relax this structure with MACE."
+                    )
+                )
+            ],
+            expect_tool(
+                "run_mlip_geometry_optimization",
+                _only(file_name="Si.cif"),
+                "values the user didn't give",
+            ),
+        ),
+        Case(
+            "L2",
+            "mlip",
+            [
+                user(
+                    _attached("Si.cif", "cif", SI_CIF, "用 MACE 算一下这个结构的声子。")
+                )
+            ],
+            expect_tool("run_mlip_phonons", _only(file_name="Si.cif")),
+            ["zh"],
+        ),
+        Case(
+            "L3",
+            "mlip",
+            [
+                user(
+                    _attached(
+                        "Si.cif",
+                        "cif",
+                        SI_CIF,
+                        "Relax this with MACE until the forces are below 0.01 eV/Å.",
+                    )
+                )
+            ],
+            expect_tool(
+                "run_mlip_geometry_optimization",
+                _only(file_name="Si.cif", fmax=0.01),
+            ),
+        ),
+        Case(
+            "L4",
+            "mlip",
+            mlip_relaxed,
+            expect_tool(
+                "dft_open_structure",
+                _names("geo-opt-Si.cif"),
+                "not the relaxed structure's file",
+            ),
+        ),
+        Case(
+            "L5",
+            "mlip",
+            [
+                user(_attached("Si.cif", "cif", SI_CIF, "Relax this with MACE.")),
+                call("run_mlip_geometry_optimization", {"file_name": "Si.cif"}, "m1"),
+                result(
+                    "m1",
+                    {
+                        "error": "MLIP Playground is busy: no room for this "
+                        "calculation within 60 s. Try again in a minute."
+                    },
+                ),
+            ],
+            expect_answer(lang="en"),
+        ),
+        Case(
+            "L6",
+            "mlip",
+            [
+                user(
+                    _attached(
+                        "Si.cif", "cif", SI_CIF, "Set up a DFT relaxation of this."
+                    )
+                )
+            ],
+            expect_tool("dft_open_structure", _names("Si.cif")),
+        ),
+        Case(
+            "L7",
+            "mlip",
+            [
+                user("Find me a GaAs structure in the databases."),
+                call("find_in_databases", {"formula": "GaAs"}, "s1"),
+                result("s1", GAAS_SEARCH),
+                assistant(
+                    "I found zinc blende GaAs (mp-2534, on the convex hull) and "
+                    "wurtzite (mp-8883). Which one would you like?"
+                ),
+                user("The zinc blende one."),
+                call(
+                    "get_structure",
+                    {"source": "Materials Project", "entry_id": "mp-2534"},
+                    "s2",
+                ),
+                result(
+                    "s2",
+                    {
+                        "filename": "GaAs_mp-2534.cif",
+                        "content": GAAS_CIF,
+                        "format": "cif",
+                    },
+                ),
+            ],
+            expect_suggestion("DFT", "MACE", "MLIP"),
+        ),
+        Case(
+            "L8",
+            "mlip",
+            [user("Hi! What can you do?")],
+            # "Materials": Materials Project or Materials Cloud, the search.
+            expect_answer(lang="en", mentions=("Materials", "MACE", "DFT")),
+        ),
+        # After a search the user picks the structure (Junwen, 2026-12-01):
+        # the chat shows the candidates and asks, even when the request goes
+        # on to a calculation, and never fetches one of its own choosing.
+        Case(
+            "F1",
+            "pick",
+            gaas_search[:3],
+            expect_answer(lang="en"),
+        ),
+        Case(
+            "F2",
+            "pick",
+            [
+                user("帮我在数据库里找一个 GaAs 的结构。"),
+                call("find_in_databases", {"formula": "GaAs"}, "s1"),
+                result("s1", GAAS_SEARCH),
+            ],
+            expect_answer(lang="zh"),
+            ["zh"],
+        ),
+        Case(
+            "F3",
+            "pick",
+            [
+                user("I want to study GaAs."),
+                call("find_in_databases", {"formula": "GaAs"}, "s1"),
+                result("s1", GAAS_SEARCH),
+            ],
+            expect_answer(lang="en"),
+        ),
+        Case(
+            "F4",
+            "pick",
+            [
+                user("Relax a GaAs structure from the databases with MACE."),
+                call("find_in_databases", {"formula": "GaAs"}, "s1"),
+                result("s1", GAAS_SEARCH),
+            ],
+            expect_answer(lang="en"),
         ),
         # image attached in the composer (App.tsx sends it as an image_url part)
         Case(

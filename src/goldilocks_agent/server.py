@@ -458,11 +458,16 @@ async def download_dft_bundle(thread_id: str, filename: str) -> FileResponse:
 
 def _history_entry(message) -> dict:
     """`message` in OpenAI format, with the `display` text the user's chat
-    bubble showed when it was sent, if it had one."""
+    bubble showed when it was sent, if it had one, and the structure file a
+    tool call added to the chat (its artifact's `file`, #160), which the
+    browser lists among the chat's structures."""
     entry = convert_to_openai_messages(message)
     display = message.additional_kwargs.get("display")
     if display:
         entry["display"] = display
+    artifact = getattr(message, "artifact", None)
+    if isinstance(artifact, dict) and isinstance(artifact.get("file"), dict):
+        entry["file"] = artifact["file"]
     return entry
 
 
@@ -660,15 +665,16 @@ async def fetch_structure(
         ) from exc
 
 
-def _reject_mlip_in_shared_deployment() -> None:
-    """MLIP Playground is offered by the local version only (its tools are in
-    `agent_profile.LOCAL`, not `WEB`): on the shared web deployment the UI
-    can't reach these routes, and a stray direct call mustn't start real
-    MACE compute there, whatever `GOLDILOCKS_AGENT_MLIP_ENABLED` says."""
+def _reject_mlip_unless_offered() -> None:
+    """The panel's routes follow the profile: a deployment whose profile
+    doesn't offer MLIP Playground's tools refuses them too, whatever
+    `GOLDILOCKS_AGENT_MLIP_ENABLED` says. Both profiles offer them since
+    #160; on the shared deployment `client._require_enabled` then insists on
+    the GPU and its budget."""
     if not current_profile().offers(*MLIP_PLAYGROUND_TOOLS):
         raise HTTPException(
             status_code=404,
-            detail="MLIP Playground is available in the local version only.",
+            detail="MLIP Playground isn't offered by this deployment.",
         )
 
 
@@ -696,7 +702,7 @@ async def _run_mlip(coro) -> dict:
 
 @app.post("/api/mlip/singlepoint")
 async def mlip_singlepoint(request: MlipSinglePointRequest) -> dict:
-    _reject_mlip_in_shared_deployment()
+    _reject_mlip_unless_offered()
     return await _run_mlip(
         mlip_playground.run_singlepoint(
             request.structure_content, request.structure_name, request.arch
@@ -706,7 +712,7 @@ async def mlip_singlepoint(request: MlipSinglePointRequest) -> dict:
 
 @app.post("/api/mlip/geomopt")
 async def mlip_geomopt(request: MlipGeomOptRequest) -> dict:
-    _reject_mlip_in_shared_deployment()
+    _reject_mlip_unless_offered()
     return await _run_mlip(
         mlip_playground.run_geometry_optimization(
             request.structure_content,
@@ -721,7 +727,7 @@ async def mlip_geomopt(request: MlipGeomOptRequest) -> dict:
 
 @app.post("/api/mlip/eos")
 async def mlip_eos(request: MlipEosRequest) -> dict:
-    _reject_mlip_in_shared_deployment()
+    _reject_mlip_unless_offered()
     return await _run_mlip(
         mlip_playground.run_equation_of_state(
             request.structure_content,
@@ -736,7 +742,7 @@ async def mlip_eos(request: MlipEosRequest) -> dict:
 
 @app.post("/api/mlip/neb")
 async def mlip_neb(request: MlipNebRequest) -> dict:
-    _reject_mlip_in_shared_deployment()
+    _reject_mlip_unless_offered()
     return await _run_mlip(
         mlip_playground.run_neb(
             request.init_structure_content,
@@ -752,7 +758,7 @@ async def mlip_neb(request: MlipNebRequest) -> dict:
 
 @app.post("/api/mlip/phonons")
 async def mlip_phonons(request: MlipPhononsRequest) -> dict:
-    _reject_mlip_in_shared_deployment()
+    _reject_mlip_unless_offered()
     return await _run_mlip(
         mlip_playground.run_phonons(
             request.structure_content,

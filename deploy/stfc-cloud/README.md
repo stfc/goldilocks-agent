@@ -16,7 +16,7 @@ Checked 2026-11-10.
 | Addresses | private 192.168.100.226, floating 130.246.214.189 |
 | DNS | `workbench.goldilocks.ac.uk` is a CNAME to `host-130-246-214-189.nubes.stfc.ac.uk` |
 | Web server | nginx 1.18 (Ubuntu package, a host service, not in Docker) terminates TLS with a Let's Encrypt certificate for both names and proxies everything to `127.0.0.1:8080`. The app is served at `/`. |
-| Containers | this directory's `docker-compose.yml`: `agent` (`ghcr.io/stfc/goldilocks-agent-web`, the web version CI publishes from main, plus goldilocks-core from PyPI at `core_pin.json`'s version, run by `uvx`, on `127.0.0.1:8080`; mMACE on the GPU), `ollama` (qwen3.8:27b on the GPU), `ollama-pull` (one-shot model pull), `vllm` (behind a profile, not used) |
+| Containers | this directory's `docker-compose.yml`: `agent` (`ghcr.io/stfc/goldilocks-agent-web`, the web version CI publishes from main, plus goldilocks-core from PyPI at `core_pin.json`'s version, run by `uvx`, on `127.0.0.1:8080`; mMACE and MLIP Playground on the GPU), `ollama` (qwen3.8:27b on the GPU), `ollama-pull` (one-shot model pull), `vllm` (behind a profile, not used) |
 | Checkout | `/home/ubuntu/goldilocks-agent`, `origin` = https://github.com/stfc/goldilocks-agent.git, on `main` |
 
 ## Access
@@ -200,10 +200,14 @@ curl -sI https://workbench.goldilocks.ac.uk/ | head -1     # HTTP/1.1 200 OK
 curl -s https://workbench.goldilocks.ac.uk/capabilities | python3 -c 'import json,sys; print(json.load(sys.stdin)["core_version"])'
 curl -s https://workbench.goldilocks.ac.uk/api/projects
 # {"detail":"Not available in the shared deployment (no account system)."}
-curl -s -X POST https://workbench.goldilocks.ac.uk/api/mlip/singlepoint \
-  -H 'content-type: application/json' -d '{"structure_content":"x","structure_name":"x.cif"}'
-# {"detail":"MLIP Playground is available in the local version only."}
 python3 deploy/stfc-cloud/core-upgrade/smoke.py https://workbench.goldilocks.ac.uk <core version>
+```
+
+On the VM, MLIP Playground (a NaCl single point; add `--burst 25` to replay
+the 2026-10-09 incident, see [The GPU](#the-gpu)):
+
+```bash
+python3 ~/goldilocks-agent/deploy/stfc-cloud/mlip_smoke.py http://127.0.0.1:8080 --burst 0
 ```
 
 After a change to the agent's memory limit, also check it:
@@ -257,9 +261,11 @@ sudo certbot renew --dry-run
 
 ## The GPU
 
-The A100 (80 GB) is shared by Ollama and goldilocks-core's mMACE. The `agent`
-service reserves the same GPU as `ollama`. What each one takes was measured:
-[RECORDS.md](RECORDS.md#mmace-on-the-gpu).
+The A100 (80 GB) is shared by Ollama (about 37 GiB), goldilocks-core's mMACE
+(up to 13.4 GiB at its 200-atom limit) and MLIP Playground (at most its
+27 GiB pool). The `agent` service reserves the same GPU as `ollama`. What each
+one takes was measured: [mMACE](RECORDS.md#mmace-on-the-gpu),
+[MLIP Playground](RECORDS.md#mlip-playgrounds-gpu-budget).
 
 **mMACE** (the is_magnetic model and magnetic-ordering ranking) runs on the
 GPU with three settings in `docker-compose.yml`:
@@ -295,6 +301,56 @@ a second process next to Ollama's, and
 `docker compose logs agent | grep -i mmace` shows no
 `GOLDILOCKS_MMACE_DEVICE=cuda, but ..., so mMACE runs on the CPU` warning.
 
+**MLIP Playground** runs on the GPU within a budget, set in
+`docker-compose.yml`:
+
+| Setting | Value | What it does |
+|---|---|---|
+| `GOLDILOCKS_AGENT_MLIP_ENABLED` | `1` | Turns MLIP Playground on. |
+| `GOLDILOCKS_AGENT_MLIP_DEVICE` | `cuda` | Runs its calculations on the GPU. |
+| `GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB` | `27` | The GPU memory its calculations and waiting workers may hold together. |
+| `GOLDILOCKS_AGENT_MLIP_MAX_JOBS` | `8` | Calculations at once. |
+| `GOLDILOCKS_AGENT_MLIP_STANDBYS` | `2` | Workers waiting with the MACE model loaded. |
+
+- Each calculation reserves GPU memory for its structure and is capped there.
+  One that doesn't fit under the pool and the job limit waits up to a minute,
+  then gets HTTP 429. Structures are limited to 500 atoms.
+- The website refuses MLIP runs without `cuda` and a pool.
+- The pool is what Ollama and core leave, less a 2 GiB margin. Measure again
+  ([how](RECORDS.md#mlip-playgrounds-gpu-budget)) after changing the MACE
+  model, janus-core, torch or Ollama's model.
+- Its environment is in the volume `stfc-cloud_mlip_cli_venv`; the MACE model
+  is in `stfc-cloud_goldilocks_home`.
+
+**Installing MLIP's environment**, the first time and whenever
+`mlip-cli/uv.lock` changes. The server installs it at startup, but from inside
+the container, where long downloads get reset
+([Prerequisites](#prerequisites-on-the-vm)). So install it on the host network
+first, with the image about to go live, before redeploying:
+
+```bash
+cd ~/goldilocks-agent && git pull --ff-only && cd deploy/stfc-cloud
+docker compose pull agent
+IMG=$(docker compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["agent"]["image"])')
+docker volume create --label com.docker.compose.project=stfc-cloud --label com.docker.compose.volume=mlip_cli_venv stfc-cloud_mlip_cli_venv
+docker run --rm --network host -v stfc-cloud_goldilocks_home:/home/goldilocks \
+  -v stfc-cloud_mlip_cli_venv:/app/mlip-cli/.venv \
+  $IMG uv run --no-sync python -c 'import asyncio; from goldilocks_agent.tools.mlip_playground.environment import install; asyncio.run(install())'
+```
+
+It installs `mlip-cli/` from its lockfile into the volume, and the MACE model
+into the home volume; packages already in uv's cache aren't downloaded again.
+Then [redeploy](#redeploying), and check:
+
+- `docker compose logs agent | grep "MLIP Playground environment ready"`
+  finds the line;
+- `nvidia-smi` lists the two standby workers, about 0.6 GB each;
+- `python3 mlip_smoke.py http://127.0.0.1:8080 --burst 25` ends with
+  `MLIP SMOKE OK`. It replays the 2026-10-09 incident: 25 calculations at
+  the size limit at once, each answered 200 or 429, never a 5xx. While it
+  runs, `nvidia-smi` stays under 80 GB, `docker stats` keeps the agent under
+  its 32 GB limit, and chat keeps answering.
+
 ## Ollama
 
 The `ollama` service runs the chat model, qwen3.8 27B, pinned in the agent's
@@ -322,8 +378,9 @@ The `vllm` service, behind its compose profile, is a parked alternative:
 The `agent` service runs with `mem_limit: 32g` and `memswap_limit: 32g`:
 no swap past the limit.
 
-- **Why a limit.** goldilocks-core's mMACE processes run in the agent
-  container, and the is_magnetic worker's memory grows with the structure.
+- **Why a limit.** goldilocks-core's mMACE processes and MLIP Playground's
+  workers (1.6–1.9 GB each) run in the agent container, and the is_magnetic
+  worker's memory grows with the structure.
   Without a container limit, a large upload could push the VM into a global
   OOM kill, which can take Ollama, and chat with it, down for everyone. Under
   the limit, the kernel kills the largest process inside this container

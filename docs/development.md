@@ -77,7 +77,7 @@ Environment variables Goldilocks reads. Each one is optional.
 | `GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB` | On the GPU, the memory MLIP's calculations and waiting workers may hold together. Unset: no budget, which the shared deployment refuses. |
 | `GOLDILOCKS_AGENT_MLIP_MAX_JOBS` | How many MLIP calculations run at once. Default 1. |
 | `GOLDILOCKS_AGENT_MLIP_STANDBYS` | How many MLIP workers wait with the model loaded. Default 1. |
-| `GOLDILOCKS_AGENT_SHARED_DEPLOYMENT` | `1`: the website's mode. Visitors are anonymous, the single-user routes (preferences, chat history, keys) and MLIP Playground are refused, and idle chats are deleted. |
+| `GOLDILOCKS_AGENT_SHARED_DEPLOYMENT` | `1`: the website's mode. Visitors are anonymous, the single-user routes (preferences, chat history, keys) are refused, MLIP Playground runs only on the GPU within its pool, and idle chats are deleted. |
 | `GOLDILOCKS_AGENT_CHAT_RETENTION_HOURS` | In the shared deployment, how long an idle chat is kept. Default 24. |
 | `GOLDILOCKS_AGENT_CHAT_CONCURRENCY_LIMIT` | Chat requests served at once before the next gets HTTP 429. Unset: no limit. |
 | `GOLDILOCKS_AGENT_STATIC_DIR` | The built frontend the server serves at `/`. The Docker image sets it. |
@@ -175,11 +175,13 @@ branch before merging.
 
 `TOOLS` in `app/src/App.tsx` marks each Tool:
 
-- `localOnly` (MLIP Playground, AiiDAlab-QE): the website lists it as
-  available in the local version. The server also keeps MLIP Playground's
-  chat tools from the website's model (`LOCAL` profile in
-  `src/goldilocks_agent/agent_profile.py`) and refuses its `/api/mlip/*`
-  routes.
+- `localOnly` (AiiDAlab-QE): the website lists it as available in the local
+  version.
+
+The chat tools each deployment offers are its profile's
+(`src/goldilocks_agent/agent_profile.py`), and MLIP Playground's panel routes
+(`/api/mlip/*`) follow the same profile. Both profiles offer every shipped
+Tool.
 - `comingSoon` (Beyond DFT): parked everywhere. Drop the flag to turn it on.
 
 ## Tests

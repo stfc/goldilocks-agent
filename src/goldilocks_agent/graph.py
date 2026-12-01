@@ -420,25 +420,41 @@ def _find_next_tool_call(state: MessagesState) -> dict | None:
     return unanswered[0] if unanswered else None
 
 
-def _tool_message(state: MessagesState, call: dict, output: Any) -> dict:
-    """The tool message answering `call` with `output`. For a tool in
-    ORIGIN_AUDITED_TOOLS (design doc 3.3's `relay`), its `artifact` keeps the
-    id of the user message the turn answers -- the thread's last user
-    message, so a real one of this thread by construction. The model never
-    supplies it and never sees it: `artifact` isn't sent to the model, only
-    checkpointed with the call."""
+def _tool_message(
+    state: MessagesState, call: dict, output: Any, file: dict | None = None
+) -> dict:
+    """The tool message answering `call` with `output`. Its `artifact` is
+    checkpointed with the call but never sent to the model:
+    - for a tool in ORIGIN_AUDITED_TOOLS (design doc 3.3's `relay`), the id
+      of the user message the turn answers -- the thread's last user
+      message, so a real one of this thread by construction; the model never
+      supplies it;
+    - `file`, a structure file the call added to the chat (`_chat_file`),
+      which `chat_structures` lists without the model carrying its text."""
     message = {
         "role": "tool",
         "tool_call_id": call["id"],
         "content": json.dumps(output),
     }
+    artifact = {}
     if call["name"] in ORIGIN_AUDITED_TOOLS:
-        origin = next(
+        artifact["origin_message_id"] = next(
             (m.id for m in reversed(state["messages"]) if isinstance(m, HumanMessage)),
             None,
         )
-        message["artifact"] = {"origin_message_id": origin}
+    if file is not None:
+        artifact["file"] = file
+    if artifact:
+        message["artifact"] = artifact
     return message
+
+
+def _chat_file(output: Any) -> dict | None:
+    """The structure file a tool's result adds to the chat
+    (`{"filename", "content"}`), if it adds one: a MACE geometry
+    optimisation's relaxed structure (#160)."""
+    chat_file = getattr(output, "chat_file", None)
+    return chat_file() if callable(chat_file) else None
 
 
 def _tool_context(
@@ -548,14 +564,15 @@ async def call_tool(
     else:
         llm_output = output.model_dump() if hasattr(output, "model_dump") else output
     writer(_tool_result_event(call, output))
-    return {"messages": [_tool_message(state, call, llm_output)]}
+    return {"messages": [_tool_message(state, call, llm_output, _chat_file(output))]}
 
 
 def _tool_result_event(call: dict, output: Any) -> dict:
     """The browser's copy of a finished tool call: its full result, the
     arguments it ran with, so a panel can show what the chat did (design doc
-    12.5, #140), and the result's one-line summary when it has one (MLIP
-    Playground's results, which the panel offers to discuss)."""
+    12.5, #140), the result's one-line summary when it has one (MLIP
+    Playground's results, which the panel offers to discuss), and the
+    structure file it added to the chat, if any (`_chat_file`)."""
     event = {
         "type": "tool_result",
         "tool": call["name"],
@@ -565,6 +582,9 @@ def _tool_result_event(call: dict, output: Any) -> dict:
     summary = getattr(output, "summary", None)
     if callable(summary):
         event["summary"] = summary()
+    file = _chat_file(output)
+    if file is not None:
+        event["file"] = file
     return event
 
 

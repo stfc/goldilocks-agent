@@ -9,7 +9,10 @@ the model re-typing it (#73). A chat's structure files are:
   `[Attached file: NAME]` followed by a fenced block (a truncated one is
   broken, not smaller, so it is left out);
 - the structures its `get_structure` calls fetched, whose tool messages
-  keep the file's name and text.
+  keep the file's name and text;
+- the files a tool call added, kept in its tool message's `artifact`
+  (`graph._chat_file`): a MACE geometry optimisation's relaxed structure
+  (#160).
 
 Ported from `app/src/utils/structureFiles.ts` and `dftWorkbench.ts`, which
 found them in the browser.
@@ -151,10 +154,22 @@ def _fetched_structure(message: ToolMessage) -> ChatStructure | None:
     return _structure_of(name, content)
 
 
+def _added_structure(message: ToolMessage) -> ChatStructure | None:
+    artifact = message.artifact if isinstance(message.artifact, dict) else {}
+    file = artifact.get("file")
+    if not isinstance(file, dict):
+        return None
+    name, content = file.get("filename"), file.get("content")
+    if not isinstance(name, str) or not isinstance(content, str):
+        return None
+    return _structure_of(name, content)
+
+
 def chat_structures(messages: Sequence[BaseMessage]) -> list[ChatStructure]:
-    """The structure files a chat's messages hold -- attachments and
-    get_structure's fetched structures -- in the order each name first
-    appears; a name seen again keeps its place and takes the latest text."""
+    """The structure files a chat's messages hold -- attachments,
+    get_structure's fetched structures and files tool calls added -- in the
+    order each name first appears; a name seen again keeps its place and
+    takes the latest text."""
     get_structure_calls: set[str] = set()
     by_name: dict[str, ChatStructure] = {}
     for message in messages:
@@ -167,11 +182,12 @@ def chat_structures(messages: Sequence[BaseMessage]) -> list[ChatStructure]:
                 for call in message.tool_calls
                 if call["name"] == "get_structure"
             }
-        elif (
-            isinstance(message, ToolMessage)
-            and message.tool_call_id in get_structure_calls
-        ):
-            fetched = _fetched_structure(message)
+        elif isinstance(message, ToolMessage):
+            fetched = (
+                _fetched_structure(message)
+                if message.tool_call_id in get_structure_calls
+                else _added_structure(message)
+            )
             found = [fetched] if fetched else []
         for structure in found:
             by_name[structure.name] = structure

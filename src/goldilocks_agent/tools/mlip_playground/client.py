@@ -44,9 +44,9 @@ def _require_enabled() -> None:
     if not read_mlip_enabled():
         raise RuntimeError(
             "MLIP not enabled -- set GOLDILOCKS_AGENT_MLIP_ENABLED=1 to "
-            "allow MLIP Playground to run local MACE calculations (the "
-            "server then installs janus-core[mace] into ./mlip-cli at "
-            "startup, which downloads several GB the first time)."
+            "allow MLIP Playground to run MACE calculations (the server "
+            "then installs janus-core[mace] into ./mlip-cli at startup, "
+            "which downloads several GB the first time)."
         )
     path = mlip_cli_path()
     if not path.is_dir():

@@ -197,8 +197,9 @@ export interface ChatStructure {
   ext: string;
 }
 
-// The transcript entry App.tsx keeps for a structure the chat's
-// get_structure tool fetched: appended when its tool_result arrives, rebuilt
+// The transcript entry App.tsx keeps for a structure a chat tool put in the
+// chat -- get_structure's fetched file, or a MACE geometry optimisation's
+// relaxed structure (#160): appended when its tool_result arrives, rebuilt
 // from the tool message on reload. Never sent to the model, which already
 // has the tool result.
 export interface FetchedStructureMessage {
@@ -239,8 +240,9 @@ export function extractStructuresFromMessageContent(content: unknown): ChatStruc
   return found;
 }
 
-/** The transcript entry for a get_structure result, or null when the call
- * failed (its result is then `{error}`). */
+/** The transcript entry for a file a chat tool returned (`{filename,
+ * content}`: a get_structure result, or a tool_result's `file`), or null
+ * when there is none (a failed fetch's result is `{error}`). */
 export function fetchedStructureMessage(result: unknown): FetchedStructureMessage | null {
   const fetched = result as { filename?: unknown; content?: unknown } | null;
   if (typeof fetched?.filename !== "string" || typeof fetched?.content !== "string") return null;
