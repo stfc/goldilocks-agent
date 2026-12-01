@@ -56,6 +56,9 @@ file reaches it as `http://host.docker.internal:11434` (`OLLAMA_API_BASE`).
 | `UV_TORCH_BACKEND` | `cpu` | Installs goldilocks-core's PyTorch for the CPU, which is smaller and faster there than PyPI's default GPU build. |
 | `GOLDILOCKS_AGENT_MLIP_ENABLED` | `1` | Turns on MLIP Playground's calculations. The server installs their MACE environment at startup, in the background: a few GB the first time. |
 | `GOLDILOCKS_AGENT_MLIP_DEVICE` | `cuda` | Runs MLIP Playground's calculations on the GPU. `cpu` (the default) or `cuda`; anything else stops the server at startup. |
+| `GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB` | `29` | On the GPU, the memory MLIP Playground's calculations and waiting workers may hold together. Each calculation reserves what its structure needs and is capped there; one that doesn't fit waits up to a minute. Unset: no budget. |
+| `GOLDILOCKS_AGENT_MLIP_MAX_JOBS` | `8` | How many MLIP calculations run at once; 1 by default, which suits a CPU. |
+| `GOLDILOCKS_AGENT_MLIP_STANDBYS` | `2` | How many workers wait with the MACE model loaded, so that many calculations start at once without loading it; 1 by default. |
 
 The DFT parameters themselves always come from goldilocks-core, which has its
 own [documentation](https://github.com/stfc/goldilocks-core).

@@ -128,12 +128,25 @@ the same by hand, and the real-janus tests
 (`tests/tools/test_mlip_playground.py`, `-m integration`) need it.
 
 Calculations run in `mlip-cli/worker.py`, through janus-core's Python API
-(#162). The server keeps one worker warm, with the MACE model already
-loaded; a calculation takes it, and the next one starts warming at once.
-Each worker runs one job and exits, and every way out (result, error,
-timeout, cancellation) kills its whole process group
-(`tools/mlip_playground/workers.py`). `GOLDILOCKS_AGENT_MLIP_DEVICE=cuda`
-runs it on the GPU.
+(#162). The server keeps workers warm, with the MACE model already loaded; a
+calculation takes one, and another starts warming at once. Each worker runs
+one job and exits, and every way out (result, error, timeout, cancellation)
+kills its whole process group (`tools/mlip_playground/workers.py`).
+`GOLDILOCKS_AGENT_MLIP_DEVICE=cuda` runs them on the GPU.
+
+Limits (#20, `tools/mlip_playground/limits.py`):
+
+- At most 500 atoms in the cell MACE evaluates (the supercell, for phonons)
+  and 15 NEB images. Over that the panel gets 422 and the chat an error.
+- On a GPU budget (`GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB`), each calculation
+  reserves GPU memory from its atoms and its atom pairs within MACE's 6 Å
+  cutoff, and its worker caps itself there.
+- A calculation starts once it fits under the pool and
+  `GOLDILOCKS_AGENT_MLIP_MAX_JOBS`, or waits up to a minute, then gets 429.
+- The shared deployment refuses MLIP without `cuda` and a pool.
+
+The reservation's constants come from a measurement on the A100
+(`deploy/stfc-cloud/README.md`, "MLIP on the GPU").
 
 `mlip-cli/pyproject.toml` pins janus-core, because `worker.py` calls that
 version's API with the `janus` CLI's defaults. To bump it: change the pin,

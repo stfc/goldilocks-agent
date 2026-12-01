@@ -598,7 +598,34 @@ def test_server_installs_mlip_at_startup_only_where_it_runs(
         lambda on_ready=None: started.append(on_ready),
     )
     with client:
-        assert started == ([workers.warm_standby] if installs else [])
+        assert started == ([workers.warm_standbys] if installs else [])
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [("MlipRequestRejected", 422), ("MlipBusy", 429), ("RuntimeError", 503)],
+)
+def test_mlip_routes_map_refusals_to_statuses(
+    tmp_path, monkeypatch, error: str, status: int
+) -> None:
+    """Too large: 422; no room within the wait: 429 (#20); anything else the
+    worker raises: 503. `detail` stays a string, which the panel shows."""
+    from goldilocks_agent.tools.mlip_playground import limits
+
+    monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "0")
+    exception = getattr(limits, error, RuntimeError)
+
+    async def refuse(*args, **kwargs):
+        raise exception("refused for a reason")
+
+    monkeypatch.setattr("goldilocks_agent.tools.mlip_playground.client._run", refuse)
+    with _make_client(tmp_path, monkeypatch) as client:
+        response = client.post(
+            "/api/mlip/singlepoint",
+            json={"structure_content": "x", "structure_name": "x.cif"},
+        )
+    assert response.status_code == status
+    assert response.json() == {"detail": "refused for a reason"}
 
 
 def test_a_bad_mlip_device_stops_the_server_at_startup(tmp_path, monkeypatch) -> None:
