@@ -23,13 +23,19 @@ from goldilocks_agent.dft_draft import (
 )
 from goldilocks_agent.graph import open_checkpointer
 
+CAPABILITIES = json.loads(
+    (
+        Path(__file__).resolve().parents[1]
+        / "app/src/__fixtures__/core/capabilities.json"
+    ).read_text()
+)
 SI = {
     "structure_content": "data_Si\n_cell_length_a 5.431\n",
     "structure_name": "Si.cif",
     "structure_format": "cif",
 }
 DRAFT = {
-    "vocabulary": "5",
+    "vocabulary": CAPABILITIES["vocabulary_version"],
     "structure": SI,
     "code": "quantum_espresso",
     "task": "scf_single_point",
@@ -176,13 +182,6 @@ def test_retention_deletes_an_idle_chats_draft(tmp_path, monkeypatch) -> None:
 
 
 # The package's draft rules, against goldilocks-core's recorded capabilities.
-
-CAPABILITIES = json.loads(
-    (
-        Path(__file__).resolve().parents[1]
-        / "app/src/__fixtures__/core/capabilities.json"
-    ).read_text()
-)
 
 
 def test_a_new_draft_is_cores_first_code_and_task() -> None:
