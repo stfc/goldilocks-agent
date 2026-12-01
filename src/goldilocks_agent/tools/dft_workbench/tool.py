@@ -481,8 +481,9 @@ TOOL_SCHEMA: list[dict] = [
             "name": "dft_magnetic_orderings",
             "description": (
                 "List the magnetic orderings goldilocks-core enumerates for "
-                "the open structure (ferromagnetic and antiferromagnetic "
-                "candidates), as DFT Workbench's Magnetic Orderings card "
+                "the open structure (ferromagnetic, plus antiferromagnetic "
+                "afm-<n> and ferrimagnetic fim-<n> candidates in up to twice "
+                "the primitive cell), as DFT Workbench's Magnetic Orderings card "
                 "shows them. Only for a spin-polarized calculation. Returns "
                 "each candidate's label, formula and atom count. The chat "
                 "doesn't rank them: to compare their energies, tell the user "
