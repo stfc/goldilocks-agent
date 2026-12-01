@@ -303,6 +303,69 @@ it ranked bcc Fe about 9 times slower than the CPU build.
 to Ollama's. The core log has no `GOLDILOCKS_MMACE_DEVICE=cuda, but ...,
 so mMACE runs on the CPU` warning: `docker compose logs agent | grep -i mmace`.
 
+## MLIP on the GPU: measuring its budget (#20)
+
+MLIP Playground's GPU budget on the A100 comes from one measurement, made
+before #160 turns MLIP on for the website. It runs in a throwaway container
+next to the live one and changes nothing live.
+
+- **What it measures.**
+  - Peak GPU memory of MLIP's real worker over structures up to 500 atoms (rock salt and fcc Cu) and every calculation type.
+  - A standby worker's footprint, and a worker's host RSS.
+  - That a job past its cap fails alone.
+  - goldilocks-core's peak on its 200-atom limit: an /explain and an ordering ranking on a throwaway core at :18000.
+- **What the results set.** `summarize.py` prints them, with the constants for
+  `src/goldilocks_agent/tools/mlip_playground/limits.py`, the pool
+  (`GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB`) and how many jobs the container's RAM
+  allows. Paste its output into #20.
+- **When to run it.** When the site is quiet. A new GPU process from the live
+  site during the run counts as the measurement's, and a ranking slows chats
+  down by about a fifth while it runs.
+- **What it downloads.** The first run puts mlip-cli's CUDA torch (a few GB)
+  into uv's cache in `stfc-cloud_goldilocks_home`, over the host network, and
+  the MACE model (33 MB) into `~/.cache/mace` there. Both are reused when #160
+  goes live.
+
+```bash
+cd ~/goldilocks-agent && git fetch origin feat/mlip-gpu-limits
+git worktree add /tmp/mlip-measure FETCH_HEAD
+cd /tmp/mlip-measure/deploy/stfc-cloud/mlip-gpu-measure && mkdir -p out
+sh gpu_sampler.sh > out/samples.csv & SAMPLER=$!
+IMG=$(docker inspect --format '{{.Config.Image}}' $(docker compose -f ~/goldilocks-agent/deploy/stfc-cloud/docker-compose.yml ps -q agent))
+docker run --rm --gpus all --network host \
+  -v stfc-cloud_goldilocks_home:/home/goldilocks \
+  -v /tmp/mlip-measure/mlip-cli:/measure/mlip-cli \
+  -v $PWD:/measure/tools:ro -v $PWD/out:/measure/out \
+  -e UV_TORCH_BACKEND=cu129 -e GOLDILOCKS_MMACE_DEVICE=cuda \
+  $IMG sh /measure/tools/run.sh
+kill $SAMPLER
+python3 summarize.py out
+```
+
+It should end with `== MEASURE DONE` before `summarize.py`. Afterwards:
+`cd ~ && git -C ~/goldilocks-agent worktree remove --force /tmp/mlip-measure`.
+
+**Measured on 2026-12-01** (core 0.3.3, torch 2.14 with CUDA 13 for MLIP,
+which the driver runs):
+
+- **MLIP's worker.**
+  - A waiting worker holds 592 MiB.
+  - A job peaks at 595 MiB + 0.951 MiB per atom + 0.0477 MiB per pair within 6 Å, within 1.5% for rock salt and fcc Cu of 8–512 atoms. Every calculation type peaks as a single point of the cell it evaluates.
+  - 500-atom fcc Cu peaks at 2.9 GiB.
+  - Host RSS is 1.6–1.9 GB per worker.
+  - A job capped at 1.5 GiB failed alone while another ran.
+- **goldilocks-core.**
+  - 5.4 GiB during a 200-atom /explain.
+  - 13.4 GiB during a ranking of 200-atom bcc Fe (8 candidates, 21 s), because is_magnetic's worker keeps its cache from the /explain.
+  - Its GPU processes' RSS peaked at 4.9 GB.
+- **Ollama:** 36.9 GiB.
+- **What this leaves:**
+  - a pool of 80 − 36.9 − 13.4 − 2 (margin) ≈ 27 GiB;
+  - at the 32 GiB container limit, RAM allows 12 jobs next to core, the agent and two standbys.
+- **Settings for #160:**
+  - `GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB=27`, `GOLDILOCKS_AGENT_MLIP_MAX_JOBS=8`, `GOLDILOCKS_AGENT_MLIP_STANDBYS=2`.
+  - Eight 500-atom jobs fit the pool at the worst case, with RAM to spare. More concurrent jobs would mostly slow each other, and chats, on the one GPU.
+
 ## Verifying
 
 From the STFC network:

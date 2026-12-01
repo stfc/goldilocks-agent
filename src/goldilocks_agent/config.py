@@ -128,6 +128,39 @@ def read_mlip_device() -> str:
     return device
 
 
+def _read_positive(name: str, kind: type, default):
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return default
+    try:
+        number = kind(value)
+    except ValueError:
+        number = 0
+    if number <= 0:
+        raise ValueError(f"{name} must be a positive {kind.__name__}, not {value!r}")
+    return number
+
+
+def read_mlip_gpu_pool_gb() -> float | None:
+    """`GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB`: the GPU memory MLIP Playground's
+    jobs and standby workers may hold together (#20), or `None` (unset: no
+    GPU budget, which the shared deployment refuses to run with)."""
+    return _read_positive("GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB", float, None)
+
+
+def read_mlip_max_jobs() -> int:
+    """`GOLDILOCKS_AGENT_MLIP_MAX_JOBS`: how many MLIP calculations run at
+    once, 1 by default. Each takes a CPU core and host RAM besides its GPU
+    memory."""
+    return _read_positive("GOLDILOCKS_AGENT_MLIP_MAX_JOBS", int, 1)
+
+
+def read_mlip_standbys() -> int:
+    """`GOLDILOCKS_AGENT_MLIP_STANDBYS`: how many janus-core workers wait warm,
+    model loaded, 1 by default."""
+    return _read_positive("GOLDILOCKS_AGENT_MLIP_STANDBYS", int, 1)
+
+
 # `core_server.py` reads this to auto-start goldilocks-core's own HTTP
 # backend for the embedded DFT Workbench UI. Optional override for someone
 # actively developing goldilocks-core itself: if set, `core_server.py` runs

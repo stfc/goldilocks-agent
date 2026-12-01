@@ -44,6 +44,9 @@ from goldilocks_agent.config import (
     read_experience_level,
     read_mlip_device,
     read_mlip_enabled,
+    read_mlip_gpu_pool_gb,
+    read_mlip_max_jobs,
+    read_mlip_standbys,
     read_shared_deployment_enabled,
     write_credential,
     write_experience_level,
@@ -60,6 +63,7 @@ from goldilocks_agent.tools.context import AgentServices
 from goldilocks_agent.tools.dft_workbench import bundles
 from goldilocks_agent.tools.mlip_playground import (
     environment as mlip_environment,
+    limits as mlip_limits,
     workers as mlip_workers,
 )
 from goldilocks_agent.tools.structure_search import jarvis_cache
@@ -88,15 +92,18 @@ async def lifespan(app: FastAPI):
         task.add_done_callback(_background_tasks.discard)
     mlip_runs = read_mlip_enabled() and current_profile().offers(*MLIP_PLAYGROUND_TOOLS)
     if mlip_runs:
-        # A bad GOLDILOCKS_AGENT_MLIP_DEVICE stops the server here.
+        # A bad MLIP setting stops the server here, not at a calculation.
         read_mlip_device()
+        read_mlip_gpu_pool_gb()
+        read_mlip_max_jobs()
+        read_mlip_standbys()
         # MLIP Playground's janus-core environment and MACE model: installed
         # here, in the background, so no calculation request installs
         # several GB under its own timeout (#22). Chat and the other Tools
         # work meanwhile; MLIP calculations say they're still installing.
         # Then the first worker warms, so the first calculation finds the
         # model already loaded (#162).
-        mlip_environment.start_install(on_ready=mlip_workers.warm_standby)
+        mlip_environment.start_install(on_ready=mlip_workers.warm_standbys)
     async with open_checkpointer() as checkpointer, store.open_store() as db:
         app.state.graph = build_graph(checkpointer)
         app.state.store = db
@@ -676,9 +683,13 @@ async def _run_mlip(coro) -> dict:
     reasoning as `/api/structure-match` needing none."""
     try:
         result = await coro
+    except mlip_limits.MlipRequestRejected as exc:
+        # Too large, a non-positive count, an unreadable structure (#20).
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except mlip_limits.MlipBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except RuntimeError as exc:
-        # Not enabled (GOLDILOCKS_AGENT_MLIP_ENABLED unset) or the `janus`
-        # CLI subprocess itself failed/timed out.
+        # Not enabled, still installing, or the worker failed or timed out.
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return _mlip_response(result)
 

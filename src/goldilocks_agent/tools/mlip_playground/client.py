@@ -20,10 +20,17 @@ while that install runs or after it failed (#22).
 
 from __future__ import annotations
 
+import asyncio
 import re
 
-from goldilocks_agent.config import mlip_cli_path, read_mlip_enabled
-from goldilocks_agent.tools.mlip_playground import environment, workers
+from goldilocks_agent.config import (
+    mlip_cli_path,
+    read_mlip_device,
+    read_mlip_enabled,
+    read_mlip_gpu_pool_gb,
+    read_shared_deployment_enabled,
+)
+from goldilocks_agent.tools.mlip_playground import environment, limits, workers
 from goldilocks_agent.tools.mlip_playground.models import (
     EosResult,
     GeomOptResult,
@@ -50,6 +57,15 @@ def _require_enabled() -> None:
             "janus-core isn't installed in ./mlip-cli: restart the server "
             "with MLIP Playground enabled, or run `uv run poe install-mlip`."
         )
+    # Fail closed (#20): on the shared server only the GPU, with its budget,
+    # bounds what a job may hold; on the CPU nothing would.
+    if read_shared_deployment_enabled() and (
+        read_mlip_device() != "cuda" or read_mlip_gpu_pool_gb() is None
+    ):
+        raise RuntimeError(
+            "MLIP Playground needs GOLDILOCKS_AGENT_MLIP_DEVICE=cuda and "
+            "GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB on the shared deployment."
+        )
 
 
 def _require_mace_mp(arch: str) -> None:
@@ -74,11 +90,14 @@ def _structure(name: str, content: str) -> dict:
 
 
 async def _run(calculation: str, arch: str, params: dict, **structures) -> dict:
+    """Checks the job against the size gate (raising
+    `limits.MlipRequestRejected` before anything starts) and runs it with
+    its GPU reservation (`limits.MlipBusy` if no room comes free)."""
     _require_enabled()
     _require_mace_mp(arch)
-    return await workers.run_job(
-        {"calculation": calculation, "params": params, **structures}
-    )
+    job = {"calculation": calculation, "params": params, **structures}
+    size = await asyncio.to_thread(limits.size_job, job)
+    return await workers.run_job(job, size.gpu_gib())
 
 
 async def run_singlepoint(

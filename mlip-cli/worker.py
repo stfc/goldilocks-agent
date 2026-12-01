@@ -12,16 +12,20 @@ Protocol, one JSON object per line:
 1. At start this loads `--model` (MACE-MP) on `--device`, runs one single
    point on a 2-atom cell so the device and its kernels are initialised,
    then writes `{"status": "ready"}`, or `{"error": ...}` and exits.
-2. It reads one job from stdin: `{"calculation", "params"}`, plus
-   `"structure"` (or NEB's `"init_structure"` and `"final_structure"`), each
-   `{"name", "content"}` of a structure file. EOF instead of a job means
-   the agent went away: it exits.
+2. It reads one job from stdin: `{"calculation", "params",
+   "gpu_memory_gib"}`, plus `"structure"` (or NEB's `"init_structure"` and
+   `"final_structure"`), each `{"name", "content"}` of a structure file.
+   On the GPU, a `gpu_memory_gib` caps what the job may hold, model and
+   cache included (#20): past it, the job fails alone. EOF instead of a job
+   means the agent went away: it exits.
 3. It writes `{"result": ...}`, whose keys are the fields of the agent's
    result model for that calculation (`mlip_playground/models.py`), or
    `{"error": ...}`, and exits.
 
 Library output (janus-core, MACE, torch) goes to stderr: the protocol keeps
-its own copy of stdout.
+its own copy of stdout. On Linux the worker makes itself the kernel's first
+choice to kill if memory runs out (`oom_score_adj` 1000), ahead of
+goldilocks-core and the agent server.
 
 The calculations are janus-core's own classes with the loaded calculator
 attached to the structure and no `arch`, which makes janus-core use that
@@ -33,6 +37,7 @@ janus-core 0.9.9), so results match what the CLI gave for the same inputs.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -74,7 +79,36 @@ def _load_calculator(device: str, model: str):
     warm = bulk("NaCl", "rocksalt", a=5.64)
     warm.calc = calc
     warm.get_stress()
+    if device == "cuda":
+        # A waiting worker holds only its CUDA context and the model.
+        torch.cuda.empty_cache()
     return calc
+
+
+def _cap_gpu_memory(gib: float) -> None:
+    """Caps the GPU memory torch's allocator may hold from now on, what it
+    already holds included, at `gib`."""
+    import torch
+
+    total = torch.cuda.get_device_properties(0).total_memory
+    torch.cuda.set_per_process_memory_fraction(min(1.0, gib * 2**30 / total))
+
+
+def _out_of_gpu_memory(exc: Exception) -> bool:
+    """Whether `exc` is the allocator refusing memory. MACE's model is
+    TorchScript, which reraises torch's `OutOfMemoryError` as a plain
+    `RuntimeError` with the original message (seen on the A100,
+    2026-12-01), so the message decides."""
+    return type(exc).__name__ == "OutOfMemoryError" or (
+        "CUDA out of memory" in str(exc)
+    )
+
+
+def _make_first_to_kill() -> None:
+    """Raises this process's `oom_score_adj` to the maximum, which needs no
+    privilege. Linux only; elsewhere there's no such file."""
+    with contextlib.suppress(OSError):
+        Path("/proc/self/oom_score_adj").write_text("1000")
 
 
 def _read_structure(structure: dict, directory: Path, calc):
@@ -265,10 +299,12 @@ def main() -> int:
 
     protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    _make_first_to_kill()
 
     try:
         calc = _load_calculator(args.device, args.model)
-    except Exception as exc:
+    # Whatever stops the start is the agent's to report: say why, then exit.
+    except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         _reply(protocol, {"error": f"{type(exc).__name__}: {exc}"})
         return 1
@@ -277,15 +313,27 @@ def main() -> int:
     line = sys.stdin.readline()
     if not line:
         return 0
+    gib = None
     try:
         job = json.loads(line)
         calculation = _CALCULATIONS[job["calculation"]]
+        gib = job.get("gpu_memory_gib")
+        if gib and args.device == "cuda":
+            _cap_gpu_memory(gib)
         with tempfile.TemporaryDirectory() as tmp:
             result = calculation(job, Path(tmp), calc)
             _reply(protocol, {"result": result})
-    except Exception as exc:
+    # Any failure of the job is its result: the agent shows it to the user.
+    except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
-        _reply(protocol, {"error": f"{type(exc).__name__}: {exc}"})
+        if gib and args.device == "cuda" and _out_of_gpu_memory(exc):
+            message = (
+                f"The calculation needed more GPU memory than its {gib:.1f} GiB "
+                "share. Try a smaller structure or supercell."
+            )
+        else:
+            message = f"{type(exc).__name__}: {exc}"
+        _reply(protocol, {"error": message})
         return 1
     return 0
 

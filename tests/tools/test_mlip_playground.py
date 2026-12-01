@@ -18,10 +18,13 @@ it.
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 from pathlib import Path
 
 import pytest
+from ase.build import bulk
+from ase.io import write
 
 from goldilocks_agent.agent_profile import LOCAL, WEB
 from goldilocks_agent.config import read_mlip_device
@@ -37,6 +40,7 @@ from goldilocks_agent.tools.mlip_playground import (
     SinglePointResult,
     client,
     environment,
+    limits,
     run_equation_of_state,
     run_geometry_optimization,
     run_neb,
@@ -246,15 +250,17 @@ def test_result_summaries_degrade_gracefully_with_no_data() -> None:
 
 
 def _record_jobs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    """Replaces the worker with a recorder: each job is appended, and answered
-    with an empty result (every result model field is optional)."""
+    """Replaces the size gate and the worker with recorders: every job is
+    sized as 2 atoms, appended, and answered with an empty result (every
+    result model field is optional)."""
     jobs: list[dict] = []
 
-    async def fake_run_job(job: dict) -> dict:
+    async def fake_run_job(job: dict, gpu_gib: float) -> dict:
         jobs.append(job)
         return {}
 
     monkeypatch.setattr(client, "_require_enabled", lambda: None)
+    monkeypatch.setattr(limits, "size_job", lambda job: limits.JobSize(2, 64))
     monkeypatch.setattr(workers, "run_job", fake_run_job)
     return jobs
 
@@ -368,7 +374,7 @@ def test_a_worker_result_becomes_the_result_model(
     """The worker answers in the result model's own field names."""
     monkeypatch.setattr(client, "_require_enabled", lambda: None)
 
-    async def fake_run_job(job: dict) -> dict:
+    async def fake_run_job(job: dict, gpu_gib: float) -> dict:
         return {"final_energy": -3.28, "max_force": 0.01, "optimised_structure": "x"}
 
     monkeypatch.setattr(workers, "run_job", fake_run_job)
@@ -423,7 +429,7 @@ def _fake_mlip_cli(
     monkeypatch.setattr(client, "mlip_cli_path", lambda: cli_path)
     jobs: list[dict] = []
 
-    async def fake_run_job(job: dict) -> dict:
+    async def fake_run_job(job: dict, gpu_gib: float) -> dict:
         jobs.append(job)
         return {}
 
@@ -452,6 +458,152 @@ def test_calculations_refuse_during_or_after_a_failed_startup_install(
     with pytest.raises(RuntimeError, match=message):
         asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
     assert jobs == []
+
+
+@pytest.mark.parametrize(
+    ("device", "pool"), [(None, "20"), ("cuda", None), ("cpu", "20")]
+)
+def test_the_shared_deployment_refuses_mlip_without_a_gpu_budget(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, device, pool
+) -> None:
+    """#20, fail closed: on the shared server only the GPU, with its pool,
+    bounds what a job holds."""
+    jobs = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=True)
+    monkeypatch.setattr(environment, "_status", "not_started")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "1")
+    for name, value in [
+        ("GOLDILOCKS_AGENT_MLIP_DEVICE", device),
+        ("GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB", pool),
+    ]:
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    with pytest.raises(RuntimeError, match="on the shared deployment"):
+        asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
+    assert jobs == []
+
+
+def _extxyz(atoms) -> str:
+    buffer = io.StringIO()
+    write(buffer, atoms, format="extxyz")
+    return buffer.getvalue()
+
+
+def _job(calculation: str, content: str, name: str = "x.extxyz", **params) -> dict:
+    return {
+        "calculation": calculation,
+        "params": params,
+        "structure": {"name": name, "content": content},
+    }
+
+
+_CU_500 = bulk("Cu", "fcc", a=3.61, cubic=True).repeat((5, 5, 5))
+
+
+def test_the_size_gate_counts_atoms_and_pairs_within_the_cutoff() -> None:
+    """MACE's memory follows the pairs within its 6 Å cutoff: fcc Cu has more
+    than twice the pairs per atom of rock-salt NaCl."""
+    nacl = bulk("NaCl", "rocksalt", a=5.64, cubic=True).repeat((3, 3, 3))
+
+    nacl_size = limits.size_job(_job("singlepoint", _extxyz(nacl)))
+    cu_size = limits.size_job(_job("singlepoint", _extxyz(_CU_500)))
+
+    assert nacl_size == limits.JobSize(216, 6912)
+    assert cu_size == limits.JobSize(500, 39000)
+    assert cu_size.gpu_gib() > nacl_size.gpu_gib()
+
+
+def test_the_size_gate_allows_500_atoms_and_refuses_501() -> None:
+    assert limits.size_job(_job("singlepoint", _extxyz(_CU_500))).atoms == 500
+    bigger = _CU_500.copy()
+    bigger.append("Cu")
+
+    with pytest.raises(limits.MlipRequestRejected, match="501 atoms in the cell"):
+        limits.size_job(_job("singlepoint", _extxyz(bigger)))
+
+
+def test_phonons_are_sized_by_their_supercell() -> None:
+    """A 2-atom cell at supercell 6 evaluates 432 atoms; at 7, 686."""
+    assert (
+        limits.size_job(
+            _job("phonons", _NACL_CIF, "x.cif", supercell=6, displacement=0.01)
+        ).atoms
+        == 432
+    )
+
+    with pytest.raises(
+        limits.MlipRequestRejected, match="686 atoms after the supercell"
+    ):
+        limits.size_job(
+            _job("phonons", _NACL_CIF, "x.cif", supercell=7, displacement=0.01)
+        )
+
+
+@pytest.mark.parametrize(
+    ("job", "message"),
+    [
+        (
+            _job("geomopt", _NACL_CIF, "x.cif", fmax=0.1, steps=0, relax_mode="ionic"),
+            "steps must be positive",
+        ),
+        (
+            _job("phonons", _NACL_CIF, "x.cif", supercell=0, displacement=0.01),
+            "supercell must be positive",
+        ),
+        (
+            _job(
+                "eos", _NACL_CIF, "x.cif", min_volume=0.95, max_volume=-1, n_volumes=7
+            ),
+            "max_volume must be positive",
+        ),
+        (
+            _job("singlepoint", "not a structure", "x.cif"),
+            "Couldn't read the structure",
+        ),
+        (
+            {
+                "calculation": "neb",
+                "params": {"n_images": 16, "fmax": 0.1},
+                "init_structure": {"name": "a.cif", "content": _NACL_CIF},
+                "final_structure": {"name": "b.cif", "content": _NACL_CIF},
+            },
+            "16 images: the limit is 15",
+        ),
+    ],
+)
+def test_the_size_gate_refuses_what_cant_run(job: dict, message: str) -> None:
+    with pytest.raises(limits.MlipRequestRejected, match=message):
+        limits.size_job(job)
+
+
+def test_neb_is_sized_by_its_larger_endpoint() -> None:
+    job = {
+        "calculation": "neb",
+        "params": {"n_images": 5, "fmax": 0.1},
+        "init_structure": {"name": "a.cif", "content": _AL_VACANCY_INIT_CIF},
+        "final_structure": {"name": "b.extxyz", "content": _extxyz(_CU_500)},
+    }
+
+    assert limits.size_job(job) == limits.JobSize(500, 39000)
+
+
+def test_an_oversized_job_never_reaches_a_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client, "_require_enabled", lambda: None)
+    reached = []
+
+    async def fake_run_job(job: dict, gpu_gib: float) -> dict:
+        reached.append(job)
+        return {}
+
+    monkeypatch.setattr(workers, "run_job", fake_run_job)
+
+    with pytest.raises(limits.MlipRequestRejected):
+        asyncio.run(run_phonons(_NACL_CIF, "NaCl.cif", supercell=8))
+    assert reached == []
 
 
 def test_calculations_refuse_when_janus_isnt_installed(

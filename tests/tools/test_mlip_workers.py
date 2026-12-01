@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from goldilocks_agent.tools.mlip_playground import workers
+from goldilocks_agent.tools.mlip_playground import limits, workers
 
 # Each mode is one way a worker can behave. "hang" and "slow_start" record
 # their pid (and "hang" a child's) so a test can check they're gone.
@@ -63,7 +63,10 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     script = tmp_path / "stand_in.py"
     script.write_text(_STAND_IN)
     record = tmp_path / "pids"
-    monkeypatch.setattr(workers, "_standby", None)
+    monkeypatch.setattr(workers, "_standbys", [])
+    monkeypatch.setattr(workers, "_capacity", None)
+    for name in ("DEVICE", "GPU_POOL_GB", "MAX_JOBS", "STANDBYS"):
+        monkeypatch.delenv(f"GOLDILOCKS_AGENT_MLIP_{name}", raising=False)
 
     def use(*modes: str) -> Path:
         queue = list(modes)
@@ -108,19 +111,20 @@ def test_a_job_runs_on_the_warm_standby_and_the_next_one_warms(stand_in) -> None
     stand_in("ok")
 
     async def scenario() -> None:
-        workers.warm_standby()
-        first = await workers._standby
+        workers.warm_standbys()
+        first = await workers._standbys[0]
 
-        result = await workers.run_job(_JOB)
+        result = await workers.run_job(_JOB, 1.5)
 
-        assert result == {"echo": _JOB}
+        # On the CPU (the default) there's no GPU budget, so no cap.
+        assert result == {"echo": {**_JOB, "gpu_memory_gib": None}}
         assert await _wait_until(lambda: _gone(first.process.pid))
-        second = await workers._standby
+        second = await workers._standbys[0]
         assert second.process.pid != first.process.pid
         assert second.process.returncode is None
         await workers.shutdown()
         assert await _wait_until(lambda: _gone(second.process.pid))
-        assert workers._standby is None
+        assert workers._standbys == []
 
     asyncio.run(scenario())
 
@@ -137,7 +141,7 @@ def test_a_failed_job_names_the_reason(stand_in, mode: str, message: str) -> Non
 
     async def scenario() -> None:
         with pytest.raises(RuntimeError, match=message):
-            await workers.run_job(_JOB)
+            await workers.run_job(_JOB, 1.5)
         await workers.shutdown()
 
     asyncio.run(scenario())
@@ -159,8 +163,10 @@ def test_a_worker_that_cant_start_names_the_reason(
 
     async def scenario() -> None:
         with pytest.raises(RuntimeError, match=message):
-            await workers.run_job(_JOB)
-        assert await workers.run_job(_JOB) == {"echo": _JOB}
+            await workers.run_job(_JOB, 1.5)
+        assert (await workers.run_job(_JOB, 1.5))["echo"][
+            "calculation"
+        ] == "singlepoint"
         await workers.shutdown()
 
     asyncio.run(scenario())
@@ -176,7 +182,7 @@ def test_a_timed_out_job_leaves_nothing_running(
 
     async def scenario() -> None:
         with pytest.raises(RuntimeError, match="timed out after 1 s"):
-            await workers.run_job(_JOB)
+            await workers.run_job(_JOB, 1.5)
         worker, child = await _recorded_pids(record)
         assert await _wait_until(lambda: _gone(worker) and _gone(child))
         await workers.shutdown()
@@ -189,7 +195,7 @@ def test_a_cancelled_job_leaves_nothing_running(stand_in) -> None:
     record = stand_in("hang", "ok")
 
     async def scenario() -> None:
-        job = asyncio.create_task(workers.run_job(_JOB))
+        job = asyncio.create_task(workers.run_job(_JOB, 1.5))
         worker, child = await _recorded_pids(record)
         job.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -205,12 +211,14 @@ def test_a_standby_that_died_while_waiting_is_replaced(stand_in) -> None:
     stand_in("ok")
 
     async def scenario() -> None:
-        workers.warm_standby()
-        standby = await workers._standby
+        workers.warm_standbys()
+        standby = await workers._standbys[0]
         standby.process.kill()
         await standby.process.wait()
 
-        assert await workers.run_job(_JOB) == {"echo": _JOB}
+        assert (await workers.run_job(_JOB, 1.5))["echo"][
+            "calculation"
+        ] == "singlepoint"
         await workers.shutdown()
 
     asyncio.run(scenario())
@@ -220,7 +228,7 @@ def test_shutdown_kills_a_standby_that_is_still_starting(stand_in) -> None:
     record = stand_in("slow_start")
 
     async def scenario() -> None:
-        workers.warm_standby()
+        workers.warm_standbys()
         (worker,) = await _recorded_pids(record)
 
         await workers.shutdown()
@@ -244,3 +252,160 @@ def test_a_worker_exits_when_its_stdin_closes(tmp_path: Path) -> None:
     worker.stdin.close()
 
     assert worker.wait(timeout=5) == 0
+    worker.stdout.close()
+
+
+def test_on_a_gpu_budget_each_job_carries_its_cap(
+    stand_in, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker caps itself at the job's reservation (#20)."""
+    stand_in("ok")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_DEVICE", "cuda")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB", "20")
+
+    async def scenario() -> None:
+        result = await workers.run_job(_JOB, 3.5)
+        assert result["echo"]["gpu_memory_gib"] == 3.5
+        await workers.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_the_configured_number_of_standbys_stays_warm(
+    stand_in, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two requests at once both find a warm worker; each one taken is
+    replaced at once."""
+    stand_in("ok")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_STANDBYS", "2")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_MAX_JOBS", "2")
+
+    async def scenario() -> None:
+        workers.warm_standbys()
+        warm = [await task for task in workers._standbys]
+        assert len(warm) == 2
+
+        results = await asyncio.gather(
+            workers.run_job(_JOB, 1.0), workers.run_job(_JOB, 1.0)
+        )
+
+        assert len(results) == 2
+        assert len(workers._standbys) == 2
+        assert await _wait_until(
+            lambda: all(_gone(worker.process.pid) for worker in warm)
+        )
+        await workers.shutdown()
+
+    asyncio.run(scenario())
+
+
+def _capacity(pool: float | None, max_jobs: int = 8, standbys: int = 0):
+    return workers._Capacity(pool, standbys, max_jobs)
+
+
+def test_a_small_job_starts_while_a_large_one_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """First fit: room for the small job, none yet for the large one."""
+    monkeypatch.setattr(workers, "_QUEUE_WAIT", 5.0)
+
+    async def scenario() -> None:
+        capacity = _capacity(10.0)
+        await capacity.acquire(8.0)
+        large = asyncio.create_task(capacity.acquire(5.0))
+        await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(capacity.acquire(2.0), 1.0)
+        assert not large.done()
+
+        capacity.release(8.0)
+        await asyncio.wait_for(large, 1.0)
+        assert capacity.reserved == 7.0 and capacity.jobs == 2
+
+    asyncio.run(scenario())
+
+
+def test_a_job_waits_for_room_then_gives_up_as_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(workers, "_QUEUE_WAIT", 0.2)
+
+    async def scenario() -> None:
+        capacity = _capacity(None, max_jobs=1)
+        await capacity.acquire(0.0)
+
+        with pytest.raises(limits.MlipBusy, match="busy"):
+            await capacity.acquire(0.0)
+        assert capacity.jobs == 1
+
+    asyncio.run(scenario())
+
+
+def test_standbys_take_their_share_of_the_pool() -> None:
+    async def scenario() -> None:
+        capacity = _capacity(10.0, standbys=2)
+        assert capacity.free_for_jobs == 10.0 - 2 * limits.STANDBY_GIB
+
+        with pytest.raises(limits.MlipRequestRejected, match="more than"):
+            await capacity.acquire(capacity.free_for_jobs + 0.1)
+
+    asyncio.run(scenario())
+
+
+def test_a_cancelled_wait_holds_no_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop in the chat while a job waits: it leaves nothing reserved."""
+    monkeypatch.setattr(workers, "_QUEUE_WAIT", 5.0)
+
+    async def scenario() -> None:
+        capacity = _capacity(10.0, max_jobs=1)
+        await capacity.acquire(4.0)
+        waiting = asyncio.create_task(capacity.acquire(4.0))
+        await asyncio.sleep(0.05)
+
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        capacity.release(4.0)
+
+        assert capacity.jobs == 0 and capacity.reserved == 0.0
+
+    asyncio.run(scenario())
+
+
+def _worker_module():
+    """`mlip-cli/worker.py`, loaded from its path: its top level needs only
+    the standard library and numpy, both in the agent's environment."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[2] / "mlip-cli" / "worker.py"
+    spec = importlib.util.spec_from_file_location("mlip_worker", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class OutOfMemoryError(RuntimeError):
+    """Stands in for torch's, which the agent's environment doesn't have."""
+
+
+@pytest.mark.parametrize(
+    ("exc", "out_of_memory"),
+    [
+        (OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB"), True),
+        # MACE is TorchScript, which reraises the allocator's refusal as a
+        # plain RuntimeError (seen on the A100, 2026-12-01).
+        (
+            RuntimeError(
+                "The following operation failed in the TorchScript interpreter.\n"
+                "RuntimeError: CUDA out of memory. Tried to allocate 610.00 MiB. "
+                "1.50 GiB allowed;"
+            ),
+            True,
+        ),
+        (ValueError("unreadable structure"), False),
+    ],
+)
+def test_a_job_past_its_gpu_share_is_recognised(exc, out_of_memory: bool) -> None:
+    """So the user reads which share the calculation outgrew, not a
+    TorchScript traceback."""
+    assert _worker_module()._out_of_gpu_memory(exc) is out_of_memory
