@@ -58,7 +58,10 @@ ESPRESSO setting. Its cards:
   orderings. **Run mMACE** ranks them by energy.
 - **Bundle**: the input files, to download.
 
-In the Tools panel the cards are tabs; full-page they sit side by side.
+In the Tools panel the cards are tabs; full-page they sit side by side. On
+the full page, Structure Setup lists this chat's structure files (uploads,
+attachments and structures from Find in Databases) under "From this chat",
+next to Browse files.
 
 **In the chat.** Attach a structure and say "open this in DFT Workbench and
 review it". A card in the chat shows each recommended setting and its source.
