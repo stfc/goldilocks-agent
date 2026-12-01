@@ -219,8 +219,8 @@ def _spawn_command(core_path: str | None) -> list[str]:
     disk -- preceded by the same `goldilocks assets install all` that
     `poe serve` runs: only the server's operator installs assets (core 0.4.0
     took `fetch_missing` out of its requests), so without it a machine that
-    never installed them gets HTTP 424 (`asset_not_installed`) from every
-    `/explain`. `exec` hands the shell's
+    never installed them has every `/explain` refused, naming the missing
+    asset. `exec` hands the shell's
     PID to the server itself. Deliberately doesn't pass `--static-root`:
     goldilocks-agent embeds the Workbench UI itself via the
     `goldilocks-workbench` npm package, so this process only needs to serve
