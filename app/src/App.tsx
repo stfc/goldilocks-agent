@@ -12,10 +12,11 @@ import {
   useWorkspace as useCoreWorkspace,
   useWorkspaceSnapshot as useCoreWorkspaceSnapshot,
   workbenchTheme,
+  type StructureChoices,
 } from "goldilocks-workbench";
 import "goldilocks-workbench/style.css";
 import { ChatWorkspaces, httpDraftApi } from "./dftDraftSync";
-import { structureInputFor } from "./dftWorkbench";
+import { structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
 import { DftReviewCard } from "./components/DftReviewCard";
 import { isDftReview } from "./dftReview";
 import {
@@ -1696,11 +1697,19 @@ function GeneratedBundleRow({ filename, downloadUrl }: { filename: string; downl
 }
 
 // The real embedded goldilocks-core Workbench tree -- shared verbatim by
-// both DFT Workbench's full-page detail view (unmodified) and its inline
-// side panel (wrapped in CoreWorkbenchTabs below). Always the active chat's
+// both DFT Workbench's full-page detail view and its inline side panel
+// (wrapped in CoreWorkbenchTabs below). Always the active chat's
 // `workspace` (App()'s `dftWorkspace`), so switching between inline and
-// full-page never drops or duplicates state.
-function CoreWorkbenchTree({ workspace }: { workspace: any }) {
+// full-page never drops or duplicates state. `structureChoices`: the chat's
+// structure files, which the full page's Structure card lists above Browse
+// files (#158); the inline panel hides that card behind its own picker.
+function CoreWorkbenchTree({
+  workspace,
+  structureChoices,
+}: {
+  workspace: any;
+  structureChoices?: StructureChoices;
+}) {
   return (
     <MantineProvider
       theme={workbenchTheme}
@@ -1708,7 +1717,7 @@ function CoreWorkbenchTree({ workspace }: { workspace: any }) {
       defaultColorScheme="light"
     >
       <CoreWorkspaceProvider workspace={workspace}>
-        <CoreWorkbenchContent />
+        <CoreWorkbenchContent structureChoices={structureChoices} />
       </CoreWorkspaceProvider>
     </MantineProvider>
   );
@@ -1716,7 +1725,8 @@ function CoreWorkbenchTree({ workspace }: { workspace: any }) {
 
 // Replaces core's own real Structure Setup card (StructureSourceControls +
 // the .structure-stage 3D viewer) in the inline tabbed view only -- the
-// full-page grid keeps core's real card unmodified. Two reasons: (1) the
+// full-page grid keeps core's real card, which lists the same chat files
+// through its `structureChoices` (#158). Two reasons: (1) the
 // composer already has its own "Structure Viewer" widget showing the same
 // structure, so a second embedded 3D view in a narrow side panel is pure
 // duplication; (2) uploading a structure here should behave like every
@@ -2374,6 +2384,7 @@ export default function App() {
       inserted: attachedFiles.some((f) => f.name === s.name),
     }));
   }, [sessionFiles, attachedFiles, messages]);
+  const workbenchStructures = useMemo(() => workbenchStructureChoices(chatStructures), [chatStructures]);
 
   // Files > Uploaded: every file/image ever uploaded this session, structure
   // or not -- unlike chatStructures, this doesn't filter by WEAS support.
@@ -4964,8 +4975,9 @@ export default function App() {
   }
 
   // Full-page detail body for whichever Tool is active. DFT Workbench is
-  // special-cased to the real embedded goldilocks-core Workbench, unmodified
-  // (all 4/5 cards side-by-side via CoreWorkbenchTree) -- the inline side
+  // special-cased to the real embedded goldilocks-core Workbench (all 4/5
+  // cards side-by-side via CoreWorkbenchTree, the chat's structure files
+  // offered in its Structure card) -- the inline side
   // panel (renderWorkspace's own "dft-workbench" branch) renders the exact
   // same tree, just wrapped in CoreWorkbenchTabs for a narrow width. Every
   // other Tool reuses `workspaceContent` (the same renderWorkspace() output
@@ -4981,7 +4993,7 @@ export default function App() {
           </div>
         );
       }
-      return <CoreWorkbenchTree workspace={dftWorkspace} />;
+      return <CoreWorkbenchTree workspace={dftWorkspace} structureChoices={workbenchStructures} />;
     }
     return <div className="tool-detail-content">{workspaceContent}</div>;
   }
