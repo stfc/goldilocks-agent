@@ -152,7 +152,9 @@ after changing the model, janus-core or torch.
 `mlip-cli/pyproject.toml` pins janus-core, because `worker.py` calls that
 version's API with the `janus` CLI's defaults. To bump it: change the pin,
 `uv lock --project mlip-cli`, `uv run poe install-mlip`, then run the
-real-janus tests.
+real-janus tests. Dependabot sends `mlip-cli/`'s security updates as one
+pull request and no version updates; CI doesn't run the real-janus tests, so
+run them on its branch before merging.
 
 ### Local-only and coming-soon Tools
 
