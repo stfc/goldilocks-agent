@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/stfc/goldilocks-core",
-  "tag": "v0.3.3",
-  "commit": "568fe878a4c8d9be73e62502c0b4ec4a8b37decd",
-  "version": "0.3.3",
-  "vocabulary_version": "5",
+  "tag": "v0.4.0",
+  "commit": "84259b60b52132d248ac3fcd1745227037e3295e",
+  "version": "0.4.0",
+  "vocabulary_version": "6",
   "workbench": {
-    "tarball": "goldilocks-workbench-0.3.3.tgz",
-    "sha256": "f490ae209b9aa268bcfc9d06711500964f19d4172c6839a90907be2350879b07"
+    "tarball": "goldilocks-workbench-0.4.0.tgz",
+    "sha256": "8b59bc0c1bbbced8e73c0be043b7b26bd14d29f8826d49610a7afc65c2064b69"
   }
 }
