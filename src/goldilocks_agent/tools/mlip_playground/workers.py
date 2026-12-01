@@ -70,8 +70,12 @@ class _Worker:
         closes its stdin pipe and stderr file."""
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.process.pid, signal.SIGKILL)
-        if not self.process.stdin.is_closing():
-            self.process.stdin.close()
+        # A worker left by an event loop that has since closed (a standby
+        # from an earlier `asyncio.run`) can't close its pipe on that loop;
+        # the SIGKILL above has already ended it.
+        with contextlib.suppress(RuntimeError):
+            if not self.process.stdin.is_closing():
+                self.process.stdin.close()
         self.stderr.close()
 
     async def stop(self) -> None:

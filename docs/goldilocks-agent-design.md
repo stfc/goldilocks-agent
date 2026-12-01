@@ -1844,6 +1844,7 @@ Junwen 提出：面板里的每个选择框都应该能通过聊天来改，DFT 
 - **还没做的**：
   - magnetic 候选的下载或采用（#138）：`downloadSelected` 把"取文件"和"保存"绑在一起，浏览器会拦掉不是用户亲手点击触发的保存；"采用某个候选"面板本身也没有这个 action。要先在上游加。
   - Find in Databases 和 MLIP Playground 照这个原则补：`tool_result` 不带参数，面板跟不上 LLM 实际做的事；MLIP 工具传的是 CIF 内容而不是文件名（违反 9.1/#73）。见 #139、#140。
+    - 2026-12-01（#140）：MLIP 工具改成传文件名（`file_name`，NEB 是 `init_file_name`/`final_file_name`），服务端从聊天的结构文件里查（`tools/chat_structures.py`，与 `dft_open_structure` 共用）；`tool_result` 事件现在对所有工具都带调用参数，有 `summary()` 的结果再带上 summary。MLIP 面板据此切到聊天跑的计算类型、参数和结构，结果条目带结构名和 ✦ discuss（`app/src/mlipPlayground.ts`）。Find in Databases 面板用同一个事件跟上聊天，仍是 #139。
 
 #### ★★ 2026-11-12 补：DFT Workbench 的 draft 归 agent 服务器，每个聊天一份（#142）
 

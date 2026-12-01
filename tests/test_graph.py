@@ -32,6 +32,7 @@ from goldilocks_agent.graph import (
     resolve_model,
     system_message,
 )
+from goldilocks_agent.tools.context import AgentServices
 
 _OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
 
@@ -62,6 +63,13 @@ requires_mlip_enabled = pytest.mark.skipif(
     not os.environ.get("GOLDILOCKS_AGENT_MLIP_ENABLED"),
     reason="GOLDILOCKS_AGENT_MLIP_ENABLED not set -- MLIP Playground opt-in",
 )
+
+
+def _attached(name: str, content: str) -> str:
+    """A structure file as the composer embeds it in a message, which is how
+    the chat's tools find it by name (`tools/chat_structures.py`)."""
+    return f"[Attached file: {name}]\n```cif\n{content}```"
+
 
 _TEST_NACL_CIF = """\
 data_NaCl
@@ -285,9 +293,9 @@ def test_mlip_tool_call_pauses_for_confirmation_and_can_be_declined() -> None:
     message = {
         "role": "user",
         "content": (
-            f"Here is a CIF for NaCl:\n\n{_TEST_NACL_CIF}\n\n"
-            "Use the run_mlip_singlepoint tool (structure_name 'NaCl.cif') "
-            "to run a MACE single-point calculation on it."
+            f"{_attached('NaCl.cif', _TEST_NACL_CIF)}\n\n"
+            "Use the run_mlip_singlepoint tool on NaCl.cif to run a MACE "
+            "single-point calculation on it."
         ),
     }
     asyncio.run(graph.ainvoke({"messages": [message]}, config=config))
@@ -428,8 +436,8 @@ def test_new_message_while_tool_interrupt_pending_self_heals_instead_of_crashing
     message = {
         "role": "user",
         "content": (
-            "Call the run_mlip_singlepoint tool right now on this structure, "
-            "named NaCl.cif, with its default model:\n" + _TEST_NACL_CIF
+            "Call the run_mlip_singlepoint tool right now on NaCl.cif.\n\n"
+            + _attached("NaCl.cif", _TEST_NACL_CIF)
         ),
     }
     asyncio.run(graph.ainvoke({"messages": [message]}, config=config))
@@ -461,20 +469,22 @@ def test_new_message_while_tool_interrupt_pending_self_heals_instead_of_crashing
 @requires_mlip_enabled
 def test_mlip_tool_call_runs_for_real_once_approved() -> None:
     graph = build_graph(InMemorySaver())
+    # The chat's tools need the run's services; MLIP's use neither.
+    server = AgentServices(store=None, core=None)
     config = {
         "configurable": {"thread_id": "mlip-approve", "model_id": "anthropic-claude"}
     }
     message = {
         "role": "user",
         "content": (
-            f"Here is a CIF for NaCl:\n\n{_TEST_NACL_CIF}\n\n"
-            "Use the run_mlip_singlepoint tool (structure_name 'NaCl.cif') "
-            "to run a MACE single-point calculation on it."
+            f"{_attached('NaCl.cif', _TEST_NACL_CIF)}\n\n"
+            "Use the run_mlip_singlepoint tool on NaCl.cif to run a MACE "
+            "single-point calculation on it."
         ),
     }
-    asyncio.run(graph.ainvoke({"messages": [message]}, config=config))
+    asyncio.run(graph.ainvoke({"messages": [message]}, config=config, context=server))
     final = asyncio.run(
-        graph.ainvoke(Command(resume={"approved": True}), config=config)
+        graph.ainvoke(Command(resume={"approved": True}), config=config, context=server)
     )
 
     tool_messages = [m for m in final["messages"] if m.type == "tool"]
@@ -493,13 +503,16 @@ def test_mlip_neb_tool_call_runs_for_real_and_llm_reports_the_real_barrier() -> 
     `run_mlip_neb` through the same confirm/approve/execute path as
     singlepoint above, on the smallest legitimate two-endpoint NEB case (an
     Al FCC nearest-neighbour vacancy hop, real barrier verified directly
-    against the client function beforehand: ~0.7647 eV, deterministic --
-    MACE/LBFGS has no randomness). Confirms both that the LLM can drive a
-    calc type it's never been exercised on before, and that its own
+    against the client function beforehand: 0.7646 eV converged at fmax
+    0.05, deterministic -- MACE/LBFGS has no randomness). Confirms both that
+    the LLM can drive a calc type it's never been exercised on before, and
+    that its own
     follow-up text reports a number in the right ballpark rather than a
     hallucinated one.
     """
     graph = build_graph(InMemorySaver())
+    # The chat's tools need the run's services; MLIP's use neither.
+    server = AgentServices(store=None, core=None)
     config = {
         "configurable": {
             "thread_id": "mlip-neb-approve",
@@ -509,28 +522,28 @@ def test_mlip_neb_tool_call_runs_for_real_and_llm_reports_the_real_barrier() -> 
     message = {
         "role": "user",
         "content": (
-            f"Here is the initial structure (CIF) for an aluminium "
-            f"vacancy hop:\n\n{_TEST_AL_VACANCY_INIT_CIF}\n\n"
-            f"Here is the final structure (CIF), after the hop:\n\n"
-            f"{_TEST_AL_VACANCY_FINAL_CIF}\n\n"
-            "Use the run_mlip_neb tool (init_structure_name "
-            "'Al_vacancy_init.cif', final_structure_name "
-            "'Al_vacancy_final.cif', n_images=3, fmax=0.5 -- keep it small, "
-            "this is just a quick check) to estimate the migration barrier "
-            "between them. Once you have a result, report the barrier in "
-            "eV back to me."
+            "The initial and final structures of an aluminium vacancy hop:\n\n"
+            f"{_attached('Al_vacancy_init.cif', _TEST_AL_VACANCY_INIT_CIF)}\n"
+            f"{_attached('Al_vacancy_final.cif', _TEST_AL_VACANCY_FINAL_CIF)}\n\n"
+            "Use the run_mlip_neb tool (init_file_name 'Al_vacancy_init.cif', "
+            "final_file_name 'Al_vacancy_final.cif', n_images=5, fmax=0.05) "
+            "to estimate the migration barrier between them. Once you have a "
+            "result, report the barrier in eV back to me."
         ),
     }
-    asyncio.run(graph.ainvoke({"messages": [message]}, config=config))
+    asyncio.run(graph.ainvoke({"messages": [message]}, config=config, context=server))
     final = asyncio.run(
-        graph.ainvoke(Command(resume={"approved": True}), config=config)
+        graph.ainvoke(Command(resume={"approved": True}), config=config, context=server)
     )
 
     tool_messages = [m for m in final["messages"] if m.type == "tool"]
     assert tool_messages
     payload = json.loads(tool_messages[-1].content)
     assert "error" not in payload
-    assert payload["barrier"] == pytest.approx(0.7647223845317481, abs=1e-3)
+    # Converged (fmax 0.05): 0.7646 eV with ASE 3.29 and 3.30 alike. At
+    # fmax 0.5 the barrier depended on ASE's optimizer path instead: 0.7647
+    # with 3.29, 0.7932 with 3.30 (2026-12-01).
+    assert payload["barrier"] == pytest.approx(0.7646, abs=2e-3)
 
     reply = final["messages"][-1].content
     assert reply.strip()
@@ -644,7 +657,6 @@ def test_dft_set_keeps_the_user_message_it_came_from(monkeypatch) -> None:
     from langchain_core.messages import HumanMessage, ToolMessage
 
     from goldilocks_agent.tools import TOOL_DISPATCH
-    from goldilocks_agent.tools.context import AgentServices
     from goldilocks_agent.tools.dft_workbench import TOOL_SCHEMA
 
     sent: list[list[dict]] = []
@@ -741,3 +753,34 @@ def test_streamed_tool_calls_are_split_by_index_and_id(deltas, expected) -> None
     for delta in deltas:
         add_tool_call_delta(calls, delta)
     assert [(c["id"], c["name"], c["arguments"]) for c in calls] == expected
+
+
+def test_a_tool_result_carries_its_arguments_and_summary() -> None:
+    """The browser's copy of a finished call names what the chat ran, so a
+    panel can follow it (#140), and carries the result's summary when there
+    is one (MLIP Playground's, which the panel offers to discuss)."""
+    from goldilocks_agent.graph import _tool_result_event
+    from goldilocks_agent.tools.mlip_playground import SinglePointResult
+
+    mlip = _tool_result_event(
+        {"name": "run_mlip_singlepoint", "args": {"file_name": "NaCl.cif"}, "id": "1"},
+        SinglePointResult(energy=-3.28),
+    )
+    search = _tool_result_event(
+        {"name": "find_in_databases", "args": {"formula": "NaCl"}, "id": "2"},
+        {"matches": []},
+    )
+
+    assert mlip == {
+        "type": "tool_result",
+        "tool": "run_mlip_singlepoint",
+        "args": {"file_name": "NaCl.cif"},
+        "result": {"energy": -3.28, "forces": None, "stress": None},
+        "summary": "Single-point energy: -3.2800 eV.",
+    }
+    assert search == {
+        "type": "tool_result",
+        "tool": "find_in_databases",
+        "args": {"formula": "NaCl"},
+        "result": {"matches": []},
+    }

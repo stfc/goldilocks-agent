@@ -51,7 +51,9 @@ These are in the [local version](getting-started.md), not on the website:
 
 - **MLIP Playground** runs MACE machine-learned interatomic potentials on a
   structure: single-point energy, geometry optimisation, equation of state,
-  NEB and phonons. When the chat runs one for you, it asks first.
+  NEB and phonons. The chat can run one on a structure file you attached or
+  it fetched, after asking you first; the panel then shows the calculation,
+  its settings, the structure and the result.
 - **AiiDAlab-QE** is listed but not built yet: it will run Quantum ESPRESSO
   through AiiDAlab's QE app.
 

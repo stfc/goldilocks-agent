@@ -39,10 +39,16 @@ from goldilocks_agent import store
 from goldilocks_agent.core_api import CoreFailure
 from goldilocks_agent.dft_draft import (
     DftDraft,
+    StructureInput,
     compute_request,
     default_draft,
     open_structure,
     structure_request,
+)
+from goldilocks_agent.tools.chat_structures import (
+    ChatStructure,
+    chat_structures,
+    missing_structure_text,
 )
 from goldilocks_agent.tools.context import ToolContext
 from goldilocks_agent.tools.dft_workbench import bundles
@@ -59,11 +65,16 @@ from goldilocks_agent.tools.dft_workbench.settings import (
     setting_changes,
     settings_catalogue,
 )
-from goldilocks_agent.tools.dft_workbench.structures import (
-    chat_structures,
-    missing_structure_text,
-    structure_input,
-)
+
+
+def structure_input(structure: ChatStructure) -> StructureInput:
+    """The structure as goldilocks-core's `/inspect` takes it."""
+    return StructureInput(
+        structure_content=structure.content,
+        structure_name=structure.name,
+        structure_format="cif" if structure.ext == ".cif" else "poscar",
+    )
+
 
 NO_STRUCTURE = (
     "No structure has been opened in DFT Workbench yet -- call dft_open_structure "
@@ -167,7 +178,9 @@ async def dft_open_structure(ctx: ToolContext, *, file_name: str) -> dict:
         # A file the user opened in the panel, never sent in the chat.
         structure = current.structure
     else:
-        raise ValueError(missing_structure_text(file_name, structures))
+        raise ValueError(
+            missing_structure_text(file_name, structures, "dft_open_structure")
+        )
     inspection = await ctx.core.inspect(structure_request(structure))
     cleared: list[str] = []
 
