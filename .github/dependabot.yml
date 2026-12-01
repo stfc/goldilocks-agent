@@ -53,10 +53,13 @@ updates:
         applies-to: security-updates
         update-types: ["minor", "patch"]
     ignore:
-      # The vendored goldilocks-workbench tarball pins its React peer to
-      # exactly 19.2.8, so npm can't install any other React. Remove this
-      # once a core release with a ranged peer is vendored (core #254).
-      - dependency-name: "react"
-        versions: [">=19.3.0"]
-      - dependency-name: "react-dom"
-        versions: [">=19.3.0"]
+      # weas, the structure viewer, needs three ^0.169.0 (weas 0.2.10, the
+      # newest), so npm can't install a newer three. Remove this once a weas
+      # release takes a newer three.
+      - dependency-name: "three"
+        versions: [">=0.170.0"]
+      # typescript-eslint (8.74, the newest) supports TypeScript below 6.1,
+      # so npm can't install TypeScript 7 next to it. Remove this once
+      # typescript-eslint supports 7.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
