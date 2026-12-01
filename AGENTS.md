@@ -43,5 +43,6 @@ grid full-page, one card at a time as tabs inline) — see design doc §13.
 ## Rules
 
 - Use `uv`, not `pip`, for the Python side.
-- Never edit or delete GitHub text authored by someone else. PR descriptions are written by a human, always.
+- Never edit or delete GitHub text authored by someone else.
+- Agents may write PR descriptions here, ending with `Written by an agent on behalf of <user>.` This departs from `goldilocks-core`'s `AGENTS.md`, which keeps them human-written (Junwen, 2026-12-01).
 - Follow the same coordination-layer / issue-hygiene conventions as the sibling repos (`goldilocks-core`'s `AGENTS.md` is the canonical copy; this file doesn't restate it to avoid a second copy drifting).
