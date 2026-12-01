@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs on the VM host (README.md "MLIP on the GPU"): every half second, one
+# Runs on the VM host (RECORDS.md "MLIP Playground's GPU budget"): every half second, one
 # CSV line per GPU process -- epoch time, host pid, process name, GPU memory
 # (MiB), host RSS (KiB) -- until killed.
 while :; do

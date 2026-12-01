@@ -1,7 +1,7 @@
 """Time the shared VM's Ollama with one chat, then several at once.
 
 Run inside the agent container, which reaches Ollama on the compose network
-and has the model name in its environment (README.md "Concurrency"):
+and has the model name in its environment (RECORDS.md "Ollama parallel slots"):
 
     docker compose exec -T agent uv run --no-sync python - < ollama_concurrency_bench.py
 
