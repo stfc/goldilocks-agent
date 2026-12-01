@@ -7,6 +7,22 @@ The expand button at the top of the list shows the Tools full-page.
 Each Tool below says what it does, what to ask the chat, and where it is
 available.
 
+## How they fit together
+
+A structure comes from your own file or from Find in Databases. MLIP
+Playground gives a quick MACE estimate on it, in seconds to minutes. DFT
+Workbench gives goldilocks-core's settings and the input files, which you run
+on your own computer or cluster. For example:
+
+- find a structure → open it in DFT Workbench → generate the input files;
+- find or upload a structure → relax it with MACE → set up DFT on the relaxed
+  structure;
+- compare candidate structures, or check their phonons, with MACE → pick one
+  for DFT.
+
+The chat does one step at a time: after each result it suggests a next step,
+and you choose. It never starts a calculation you didn't ask for.
+
 ## Find in Databases
 
 **What it does.** Searches Materials Project, Materials Cloud, NOMAD and
@@ -14,9 +30,10 @@ JARVIS for a chemical formula. Entries that are the same structure are
 grouped, and the lowest-energy structure in each database is marked. Import a
 result to use it in the chat and the other Tools.
 
-**In the chat.** "Find NaCl in the databases", then "use the Materials Cloud
-one". The chat fetches the structure as a file, which DFT Workbench and MLIP
-Playground can then open.
+**In the chat.** "Find NaCl in the databases". The chat lists what it found
+and asks which one to use; it never picks one for you. Say "the Materials
+Cloud one", and it fetches that structure as a file, which DFT Workbench and
+MLIP Playground can then open.
 
 **Where.** Both. Materials Project needs your own free API key
 ([Configuration](configuration.md#api-keys)), so the website doesn't search
@@ -89,9 +106,13 @@ supercell), and NEB up to 15 images.
 **In the chat.** "Relax Si.cif with MACE", or "compute the phonons of this
 structure". The chat runs it on a structure file you attached or it fetched,
 after asking you first. The panel then shows the calculation, its settings,
-the structure and the result.
+the structure and the result. A geometry optimisation keeps the relaxed
+structure as `geo-opt-<name>.cif`, so you can ask for DFT settings on it next.
 
-**Where.** The local version only.
+MACE results are machine-learned estimates, not DFT.
+
+**Where.** Both. On the website the calculations share STFC's GPU: when it
+is busy, a calculation is refused after a minute's wait; try again shortly.
 
 ## Not available yet
 

@@ -1,8 +1,9 @@
 # Getting started
 
 This guide installs Goldilocks on your own computer and tries each Tool once.
-The local version has every Tool and keeps your chats on your computer
-([what it adds to the website](index.md#website-or-your-own-computer)).
+The local version adds cloud models and Materials Project to what the website
+has, and keeps your chats on your computer
+([website or your own computer](index.md#website-or-your-own-computer)).
 
 Do the five steps in order. Every command is given in full, so you can copy
 and paste it.

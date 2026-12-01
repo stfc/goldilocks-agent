@@ -13,7 +13,7 @@ from goldilocks-core, never from the model.
 Open **<https://workbench.goldilocks.ac.uk>**. There is nothing to install.
 
 Chats are kept on STFC's server and deleted 24 hours after your last message,
-so don't upload confidential structures. The website has fewer tools than
+so don't upload confidential structures. The website has fewer options than
 the local version:
 [what each one has](https://stfc.github.io/goldilocks-agent/#website-or-your-own-computer).
 
