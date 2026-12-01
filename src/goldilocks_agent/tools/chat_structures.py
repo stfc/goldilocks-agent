@@ -1,5 +1,6 @@
-"""The structure files a chat holds, found by name for `dft_open_structure`
-on the server (#142).
+"""The structure files a chat holds, found by name for the chat tools that
+take a structure: DFT Workbench's `dft_open_structure` (#142) and MLIP
+Playground's `run_mlip_*` (#140).
 
 The model names a file; the text comes from the chat itself, never from
 the model re-typing it (#73). A chat's structure files are:
@@ -22,8 +23,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
-
-from goldilocks_agent.dft_draft import StructureInput
 
 # The formats the chat's structure viewer reads (`WEAS_SUPPORTED_EXTS`).
 SUPPORTED_EXTENSIONS = frozenset(
@@ -179,18 +178,23 @@ def chat_structures(messages: Sequence[BaseMessage]) -> list[ChatStructure]:
     return list(by_name.values())
 
 
-def structure_input(structure: ChatStructure) -> StructureInput:
-    """The structure as goldilocks-core's `/inspect` takes it."""
-    return StructureInput(
-        structure_content=structure.content,
-        structure_name=structure.name,
-        structure_format="cif" if structure.ext == ".cif" else "poscar",
-    )
+def find_structure(
+    messages: Sequence[BaseMessage], name: object, tool: str
+) -> ChatStructure:
+    """The chat's structure file called `name`. Raises `ValueError` with
+    `missing_structure_text` if there's none, for `tool` to report."""
+    structures = chat_structures(messages)
+    found = next((s for s in structures if s.name == name), None)
+    if found is None:
+        raise ValueError(missing_structure_text(name, structures, tool))
+    return found
 
 
-def missing_structure_text(name: object, structures: Sequence[ChatStructure]) -> str:
+def missing_structure_text(
+    name: object, structures: Sequence[ChatStructure], tool: str
+) -> str:
     """Why no file of that name was found, for the model: the names it can
-    use instead, or that the chat has none yet."""
+    use instead with `tool`, or that the chat has none yet."""
     asked = f"No structure file named {json.dumps(name)} in this chat"
     if not structures:
         return (
@@ -199,6 +203,6 @@ def missing_structure_text(name: object, structures: Sequence[ChatStructure]) ->
         )
     names = ", ".join(json.dumps(s.name) for s in structures)
     return (
-        f"{asked}. Structure files in this chat: {names}. Call dft_open_structure "
-        "again with one of these names, or ask the user to attach the file."
+        f"{asked}. Structure files in this chat: {names}. Call {tool} again with "
+        "one of these names, or ask the user to attach the file."
     )

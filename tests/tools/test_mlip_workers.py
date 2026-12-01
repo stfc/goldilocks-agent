@@ -409,3 +409,23 @@ def test_a_job_past_its_gpu_share_is_recognised(exc, out_of_memory: bool) -> Non
     """So the user reads which share the calculation outgrew, not a
     TorchScript traceback."""
     assert _worker_module()._out_of_gpu_memory(exc) is out_of_memory
+
+
+def test_a_standby_left_by_a_closed_event_loop_is_replaced(stand_in) -> None:
+    """Each `asyncio.run` (a test, a script) leaves a standby on its loop; the
+    next loop's job kills it and runs on a fresh one."""
+    stand_in("ok")
+
+    async def first() -> int:
+        await workers.run_job(_JOB, 1.0)
+        return (await workers._standbys[0]).process.pid
+
+    left = asyncio.run(first())
+
+    async def second() -> None:
+        result = await workers.run_job(_JOB, 1.0)
+        assert result["echo"]["calculation"] == "singlepoint"
+        assert await _wait_until(lambda: _gone(left))
+        await workers.shutdown()
+
+    asyncio.run(second())

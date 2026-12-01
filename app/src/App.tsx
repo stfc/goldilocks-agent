@@ -18,6 +18,12 @@ import { ChatWorkspaces, httpDraftApi } from "./dftDraftSync";
 import { structureInputFor } from "./dftWorkbench";
 import { DftReviewCard } from "./components/DftReviewCard";
 import { isDftReview } from "./dftReview";
+import {
+  DEFAULT_MLIP_STATE,
+  MLIP_MODELS,
+  isMlipTool,
+  mlipStateAfterToolResult,
+} from "./mlipPlayground";
 import BugReportDialog, { type BugReportContext } from "./components/BugReportDialog";
 import WeasStructureViewport from "./components/WeasStructureViewport";
 import {
@@ -272,36 +278,6 @@ const TOOL_CALL_TO_UI_TOOL = {
   dft_review: "dft-workbench",
   dft_download_bundle: "dft-workbench",
   dft_magnetic_orderings: "dft-workbench",
-};
-
-// Only MACE is actually wired up (janus-core supports more, but exposing a
-// picker option that silently can't work is the same "placeholder brand"
-// problem already fixed once for the model selector -- so the list only
-// grows once a potential is real here, not before).
-const MLIP_MODELS = [
-  { id: "mace-mp", label: "MACE-MP-0", desc: "Universal foundation model" },
-];
-
-// `session.modeState["ml-analysis"]`'s shape -- per-chat so switching chats
-// doesn't leak one chat's calc-type/params/results into another (the same
-// bug class fixed for structure-search's formula box).
-const DEFAULT_MLIP_STATE = {
-  selectedMlipModelId: MLIP_MODELS[0].id,
-  mlipCalcType: "singlepoint",
-  mlipResultsList: [],
-  mlipStructIdx: 0,
-  mlipNebInitIdx: 0,
-  mlipNebFinalIdx: 1,
-  mlipFmax: 0.1,
-  mlipSteps: 1000,
-  mlipRelaxMode: "ionic",
-  mlipSupercell: 2,
-  mlipDisplacement: 0.01,
-  mlipMinVol: 0.95,
-  mlipMaxVol: 1.05,
-  mlipNVolumes: 7,
-  mlipNImages: 15,
-  mlipNebFmax: 0.1,
 };
 
 // Beyond DFT's own "Code"/"Machine" pickers are purely decorative context
@@ -3668,28 +3644,25 @@ export default function App() {
                   }),
                 },
               }));
-            } else if (Object.hasOwn(TOOL_CALL_TO_UI_TOOL, payload.tool) && TOOL_CALL_TO_UI_TOOL[payload.tool] === "ml-analysis") {
-              const resultEntry = {
-                id: Date.now() + Math.random(),
-                type: payload.tool.replace("run_mlip_", "").replace("geometry_optimization", "geomopt").replace("equation_of_state", "eos"),
-                arch: "MACE-MP-0",
-                structureName: payload.args?.structure_name
-                  ?? (payload.args?.init_structure_name && payload.args?.final_structure_name
-                    ? `${payload.args.init_structure_name} → ${payload.args.final_structure_name}` : ""),
-                raw: payload.result,
-                summary: payload.result?.error ? null : undefined,
-                error: payload.result?.error,
-              };
-              replaceSession(targetSessionId, (current) => ({
-                ...current,
-                modeState: {
-                  ...current.modeState,
-                  "ml-analysis": {
-                    ...(current.modeState?.["ml-analysis"] ?? DEFAULT_MLIP_STATE),
-                    mlipResultsList: [resultEntry, ...(current.modeState?.["ml-analysis"]?.mlipResultsList ?? [])],
+            } else if (isMlipTool(payload.tool)) {
+              // The panel follows what the chat ran (#140): mlipPlayground.ts.
+              replaceSession(targetSessionId, (current) => {
+                const structureNames = collectChatStructures(
+                  current.modeState?.sessionFiles ?? [],
+                  current.messages,
+                ).map((s) => s.name);
+                return {
+                  ...current,
+                  modeState: {
+                    ...current.modeState,
+                    "ml-analysis": mlipStateAfterToolResult(
+                      current.modeState?.["ml-analysis"] ?? DEFAULT_MLIP_STATE,
+                      payload,
+                      structureNames,
+                    ),
                   },
-                },
-              }));
+                };
+              });
             }
           } catch { /* malformed chunk -- skip */ }
           currentEventType = null;

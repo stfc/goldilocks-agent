@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
 from pathlib import Path
 
 import pytest
 from ase.build import bulk
 from ase.io import write
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from goldilocks_agent.agent_profile import LOCAL, WEB
 from goldilocks_agent.config import read_mlip_device
@@ -32,6 +34,7 @@ from goldilocks_agent.tools import (
     CONFIRMATION_REQUIRED_TOOLS,
     TOOL_DISPATCH,
 )
+from goldilocks_agent.tools.context import ToolContext
 from goldilocks_agent.tools.mlip_playground import (
     EosResult,
     GeomOptResult,
@@ -49,7 +52,11 @@ from goldilocks_agent.tools.mlip_playground import (
     workers,
 )
 from goldilocks_agent.tools.mlip_playground.tool import (
+    CONFIRMATION_LABELS as MLIP_CONFIRMATION_LABELS,
     TOOL_DISPATCH as MLIP_TOOL_DISPATCH,
+    TOOL_SCHEMA as MLIP_TOOL_SCHEMA,
+    run_mlip_neb,
+    run_mlip_singlepoint,
 )
 
 requires_mlip_enabled = pytest.mark.skipif(
@@ -170,6 +177,92 @@ def test_only_the_local_version_offers_mlip_tools_to_the_llm() -> None:
     assert set(WEB.tools) & mlip_names == set()
     assert set(TOOL_DISPATCH) >= mlip_names
     assert mlip_names <= CONFIRMATION_REQUIRED_TOOLS
+
+
+def _chat(*messages) -> ToolContext:
+    """A ToolContext over `messages`, the only part MLIP's tools read."""
+    return ToolContext(
+        thread_id="t",
+        messages=list(messages),
+        emit=lambda event: None,
+        store=None,
+        core=None,
+    )
+
+
+def _attached(name: str, content: str) -> str:
+    return f"[Attached file: {name}]\n```cif\n{content}```"
+
+
+def test_no_mlip_tool_takes_structure_content() -> None:
+    """#140: the model names a structure file; re-typing one into a tool
+    call is slow, and smaller models truncate or alter it (#73)."""
+    for schema in MLIP_TOOL_SCHEMA:
+        properties = schema["function"]["parameters"]["properties"]
+        assert not any("content" in name for name in properties), properties
+        assert any(name.endswith("file_name") for name in properties)
+
+
+def test_an_mlip_tool_reads_an_attached_file_by_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = _record_jobs(monkeypatch)
+    chat = _chat(
+        HumanMessage(content=f"Relax this.\n{_attached('NaCl.cif', _NACL_CIF)}")
+    )
+
+    asyncio.run(run_mlip_singlepoint(chat, file_name="NaCl.cif"))
+
+    assert jobs[0]["structure"] == {"name": "NaCl.cif", "content": _NACL_CIF}
+
+
+def test_an_mlip_tool_reads_a_structure_get_structure_fetched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = _record_jobs(monkeypatch)
+    call = {"name": "get_structure", "args": {}, "id": "c1"}
+    chat = _chat(
+        HumanMessage(content="Find NaCl."),
+        AIMessage(content="", tool_calls=[call]),
+        ToolMessage(
+            content=json.dumps({"filename": "mp-22862.cif", "content": _NACL_CIF}),
+            tool_call_id="c1",
+        ),
+    )
+
+    asyncio.run(
+        run_mlip_neb(
+            chat, init_file_name="mp-22862.cif", final_file_name="mp-22862.cif"
+        )
+    )
+
+    assert jobs[0]["init_structure"]["content"] == _NACL_CIF
+    assert jobs[0]["final_structure"]["name"] == "mp-22862.cif"
+
+
+def test_an_unknown_file_name_lists_the_chat_s_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = _record_jobs(monkeypatch)
+    chat = _chat(HumanMessage(content=_attached("NaCl.cif", _NACL_CIF)))
+
+    with pytest.raises(ValueError) as refused:
+        asyncio.run(run_mlip_singlepoint(chat, file_name="nacl.cif"))
+    assert '"NaCl.cif"' in str(refused.value)
+    assert "run_mlip_singlepoint" in str(refused.value)
+    assert jobs == []
+
+
+def test_the_confirmation_card_names_the_files() -> None:
+    assert MLIP_CONFIRMATION_LABELS["run_mlip_phonons"]({"file_name": "Si.cif"}) == (
+        "Run a phonon calculation on 'Si.cif' with MACE?"
+    )
+    assert (
+        MLIP_CONFIRMATION_LABELS["run_mlip_neb"](
+            {"init_file_name": "a.cif", "final_file_name": "b.cif"}
+        )
+        == "Run a nudged elastic band calculation from 'a.cif' to 'b.cif' with MACE?"
+    )
 
 
 def test_singlepoint_result_trims_forces_for_llm_but_keeps_them_for_panel() -> None:

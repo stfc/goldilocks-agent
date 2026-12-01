@@ -505,7 +505,7 @@ async def call_tool(
     # confirmation card, no dispatch.
     if not profile.offers(name):
         output = {"error": f"Unknown tool: {name!r}"}
-        writer({"type": "tool_result", "tool": name, "result": output})
+        writer(_tool_result_event(call, output))
         return {"messages": [_tool_message(state, call, output)]}
     if name in CONFIRMATION_REQUIRED_TOOLS:
         decision = interrupt(
@@ -517,7 +517,7 @@ async def call_tool(
         )
         if not decision.get("approved"):
             output: Any = {"error": "User declined to run this calculation."}
-            writer({"type": "tool_result", "tool": name, "result": output})
+            writer(_tool_result_event(call, output))
             return {"messages": [_tool_message(state, call, output)]}
     fn = TOOL_DISPATCH.get(name)
     if fn is None:
@@ -543,13 +543,29 @@ async def call_tool(
     # (heavy visual/array fields like SVG plots trimmed out, since this
     # json.dumps() lands in the checkpointer's history forever, unlike
     # the panel's one-shot render).
-    panel_output = output.model_dump() if hasattr(output, "model_dump") else output
     if hasattr(output, "model_dump_for_llm"):
         llm_output = output.model_dump_for_llm()
     else:
-        llm_output = panel_output
-    writer({"type": "tool_result", "tool": name, "result": panel_output})
+        llm_output = output.model_dump() if hasattr(output, "model_dump") else output
+    writer(_tool_result_event(call, output))
     return {"messages": [_tool_message(state, call, llm_output)]}
+
+
+def _tool_result_event(call: dict, output: Any) -> dict:
+    """The browser's copy of a finished tool call: its full result, the
+    arguments it ran with, so a panel can show what the chat did (design doc
+    12.5, #140), and the result's one-line summary when it has one (MLIP
+    Playground's results, which the panel offers to discuss)."""
+    event = {
+        "type": "tool_result",
+        "tool": call["name"],
+        "args": call["args"],
+        "result": output.model_dump() if hasattr(output, "model_dump") else output,
+    }
+    summary = getattr(output, "summary", None)
+    if callable(summary):
+        event["summary"] = summary()
+    return event
 
 
 def route_after_llm(state: MessagesState) -> str:

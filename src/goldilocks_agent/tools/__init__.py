@@ -63,6 +63,7 @@ from goldilocks_agent.tools.dft_workbench.tool import (
 from goldilocks_agent.tools.mlip_playground.tool import (
     CONFIRMATION_LABELS as _MLIP_CONFIRMATION_LABELS,
     CONFIRMATION_REQUIRED as _MLIP_CONFIRMATION_REQUIRED,
+    CONTEXT_TOOLS as _MLIP_CONTEXT_TOOLS,
     TOOL_DISPATCH as _MLIP_DISPATCH,
     TOOL_SCHEMA as _MLIP_SCHEMA,
 )
@@ -104,9 +105,10 @@ CONFIRMATION_LABELS: dict[str, Callable[[dict], str]] = {
     **_MLIP_CONFIRMATION_LABELS,
     **_DFT_CONFIRMATION_LABELS,
 }
-# Only DFT Workbench's tools work on the chat itself so far -- MLIP Playground
-# and structure_search take their arguments alone.
-CONTEXT_TOOLS: set[str] = {*_DFT_CONTEXT_TOOLS}
+# DFT Workbench's and MLIP Playground's tools work on the chat itself (MLIP
+# Playground's read its structure files, #140); structure_search's take their
+# arguments alone.
+CONTEXT_TOOLS: set[str] = {*_DFT_CONTEXT_TOOLS, *_MLIP_CONTEXT_TOOLS}
 # Tools whose tool message records the user message the turn answers
 # (design doc 3.3's `origin_message_id`), injected by `call_tool`.
 ORIGIN_AUDITED_TOOLS: set[str] = {*_DFT_ORIGIN_AUDITED}

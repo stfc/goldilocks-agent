@@ -1,31 +1,29 @@
-"""LLM-facing tool wrappers for mlip_playground.
+"""MLIP Playground's chat tools: its five calculations, each on a structure
+file the chat holds, named by the model (#140).
 
-Same shape as `structure_search/tool.py`: schema lives next to the
-functions it describes, and `graph.py` only ever imports the aggregated
-registry from `goldilocks_agent.tools`.
+The model names a file -- one the user attached, or the filename a
+get_structure call returned -- and the server reads it from the chat
+(`tools/chat_structures.py`), as DFT Workbench's `dft_open_structure` does:
+re-typing a structure into a tool call is slow, and smaller models truncate
+or alter it (#73). The tools take a `ToolContext` for the chat's messages
+(`CONTEXT_TOOLS`).
 
-Structure input is a CIF-content *string* argument, not a panel-only
-structure index -- the LLM has no visibility into the frontend's
-`chatStructures` picker state, so the natural chat-driven flow is
-`find_in_databases` -> `get_structure` (returns CIF) -> one of these,
-matching design doc 12.4's "pre-research" pipeline diagram.
+Every call needs the user's confirmation first (`CONFIRMATION_REQUIRED`,
+design doc 17.3; every call, not once per chat -- 2026-09-15): it runs a
+real MACE calculation. The panel's own "Run calculation" button needs none:
+clicking it already is the user's action.
 
-These 5 tools run real local compute on the user's machine, which is why
-`CONFIRMATION_REQUIRED`/`CONFIRMATION_LABELS` exist below: design doc 17.3's
-interrupt mechanism gates every one of them, every single call (per the
-user's explicit 2026-09-15 decision -- not "once per chat", every call),
-via `graph.py`'s `call_tool`. That gate is mechanical, not prompt-based --
-but the schema descriptions still tell the model to ask first in its own
-words, since good framing matters even when the mechanism doesn't depend
-on it. The *direct* panel "Run calculation" button in `app/src/App.jsx`
-needs no such gate -- clicking it already *is* the user's explicit local
-action, same reasoning as `/api/structure-match` needing none.
+`graph.py` sends the panel each call's arguments with its result and
+summary, so the panel shows the calculation, parameters and structure the
+chat ran.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
+from goldilocks_agent.tools.chat_structures import find_structure
+from goldilocks_agent.tools.context import ToolContext
 from goldilocks_agent.tools.mlip_playground.client import (
     run_equation_of_state,
     run_geometry_optimization,
@@ -41,82 +39,88 @@ from goldilocks_agent.tools.mlip_playground.models import (
     SinglePointResult,
 )
 
-_ARCH_SCHEMA_NOTE = (
-    "Always omit this or pass 'mace_mp' -- MACE is the only potential wired "
-    "up so far, other architectures janus-core supports are future work."
-)
 
-_STRUCTURE_PARAM = {
-    "type": "string",
-    "description": "The structure's CIF content, e.g. from a prior get_structure call.",
-}
-_STRUCTURE_NAME_PARAM = {
-    "type": "string",
-    "description": "A short filename for this structure, e.g. 'NaCl.cif'.",
-}
+def _file_name_param(what: str = "The structure") -> dict:
+    return {
+        "type": "string",
+        "description": (
+            f"{what}: the exact name of a structure file in this chat, a file "
+            "the user attached (the NAME in '[Attached file: NAME]') or the "
+            "filename a get_structure call returned. MLIP Playground reads the "
+            "file itself, so never pass the file's content."
+        ),
+    }
 
 
 async def run_mlip_singlepoint(
-    structure_content: str, structure_name: str, arch: str = "mace_mp"
+    ctx: ToolContext, *, file_name: str
 ) -> SinglePointResult:
-    return await run_singlepoint(structure_content, structure_name, arch)
+    found = find_structure(ctx.messages, file_name, "run_mlip_singlepoint")
+    return await run_singlepoint(found.content, found.name)
 
 
 async def run_mlip_geometry_optimization(
-    structure_content: str,
-    structure_name: str,
-    arch: str = "mace_mp",
+    ctx: ToolContext,
+    *,
+    file_name: str,
     fmax: float = 0.1,
     steps: int = 1000,
     relax_mode: str = "ionic",
 ) -> GeomOptResult:
+    found = find_structure(ctx.messages, file_name, "run_mlip_geometry_optimization")
     return await run_geometry_optimization(
-        structure_content, structure_name, arch, fmax, steps, relax_mode
+        found.content, found.name, fmax=fmax, steps=steps, relax_mode=relax_mode
     )
 
 
 async def run_mlip_equation_of_state(
-    structure_content: str,
-    structure_name: str,
-    arch: str = "mace_mp",
+    ctx: ToolContext,
+    *,
+    file_name: str,
     min_volume: float = 0.95,
     max_volume: float = 1.05,
     n_volumes: int = 7,
 ) -> EosResult:
+    found = find_structure(ctx.messages, file_name, "run_mlip_equation_of_state")
     return await run_equation_of_state(
-        structure_content, structure_name, arch, min_volume, max_volume, n_volumes
+        found.content,
+        found.name,
+        min_volume=min_volume,
+        max_volume=max_volume,
+        n_volumes=n_volumes,
     )
 
 
 async def run_mlip_neb(
-    init_structure_content: str,
-    init_structure_name: str,
-    final_structure_content: str,
-    final_structure_name: str,
-    arch: str = "mace_mp",
+    ctx: ToolContext,
+    *,
+    init_file_name: str,
+    final_file_name: str,
     n_images: int = 15,
     fmax: float = 0.1,
 ) -> NebResult:
+    init = find_structure(ctx.messages, init_file_name, "run_mlip_neb")
+    final = find_structure(ctx.messages, final_file_name, "run_mlip_neb")
     return await run_neb(
-        init_structure_content,
-        init_structure_name,
-        final_structure_content,
-        final_structure_name,
-        arch,
-        n_images,
-        fmax,
+        init.content,
+        init.name,
+        final.content,
+        final.name,
+        n_images=n_images,
+        fmax=fmax,
     )
 
 
 async def run_mlip_phonons(
-    structure_content: str,
-    structure_name: str,
-    arch: str = "mace_mp",
+    ctx: ToolContext,
+    *,
+    file_name: str,
     supercell: int = 2,
     displacement: float = 0.01,
 ) -> PhononsResult:
+    found = find_structure(ctx.messages, file_name, "run_mlip_phonons")
     return await run_phonons(
-        structure_content, structure_name, arch, supercell, displacement
+        found.content, found.name, supercell=supercell, displacement=displacement
     )
 
 
@@ -126,22 +130,15 @@ TOOL_SCHEMA: list[dict] = [
         "function": {
             "name": "run_mlip_singlepoint",
             "description": (
-                "Run a real local MLIP (MACE) single-point energy/forces/"
-                "stress calculation on a structure. This executes actual "
-                "compute on the user's machine -- explain what you're about "
-                "to run and why before calling this, even though the user "
-                "will also be asked to confirm separately. Use this as a "
-                "quick, cheap pre-check (e.g. 'is this structure "
-                "reasonable/stable-looking') before recommending real DFT."
+                "Run a MACE (MACE-MP-0) single-point calculation on a structure "
+                "file in this chat: energy, forces and stress. A quick "
+                "pre-check, e.g. whether a structure looks reasonable, before "
+                "DFT. The user confirms each run."
             ),
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "structure_content": _STRUCTURE_PARAM,
-                    "structure_name": _STRUCTURE_NAME_PARAM,
-                    "arch": {"type": "string", "description": _ARCH_SCHEMA_NOTE},
-                },
-                "required": ["structure_content", "structure_name"],
+                "properties": {"file_name": _file_name_param()},
+                "required": ["file_name"],
                 "additionalProperties": False,
             },
         },
@@ -151,19 +148,17 @@ TOOL_SCHEMA: list[dict] = [
         "function": {
             "name": "run_mlip_geometry_optimization",
             "description": (
-                "Run a real local MLIP (MACE) geometry optimization -- "
-                "relaxes atomic positions (relax_mode='ionic'), the cell "
-                "under hydrostatic pressure ('cell'), or both position and "
-                "full cell tensor ('full'). Executes actual compute on the "
-                "user's machine. Returns final_energy, max_force, and the "
-                "optimised structure as CIF."
+                "Run a MACE geometry optimization on a structure file in this "
+                "chat: atomic positions only (relax_mode 'ionic'), plus a "
+                "hydrostatic cell relaxation ('cell'), or plus the full cell "
+                "('full'). Returns the final energy, the largest remaining "
+                "force and the optimised structure as CIF. The user confirms "
+                "each run."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "structure_content": _STRUCTURE_PARAM,
-                    "structure_name": _STRUCTURE_NAME_PARAM,
-                    "arch": {"type": "string", "description": _ARCH_SCHEMA_NOTE},
+                    "file_name": _file_name_param(),
                     "fmax": {
                         "type": "number",
                         "description": "Force convergence, eV/Å. Default 0.1.",
@@ -182,7 +177,7 @@ TOOL_SCHEMA: list[dict] = [
                         ),
                     },
                 },
-                "required": ["structure_content", "structure_name"],
+                "required": ["file_name"],
                 "additionalProperties": False,
             },
         },
@@ -192,18 +187,15 @@ TOOL_SCHEMA: list[dict] = [
         "function": {
             "name": "run_mlip_equation_of_state",
             "description": (
-                "Run a real local MLIP (MACE) equation-of-state scan: "
-                "energy vs. volume across a range of isotropic cell scalings, "
-                "fitted to get bulk_modulus, v_0 (equilibrium volume), and "
-                "e_0 (equilibrium energy). Executes actual compute on the "
-                "user's machine."
+                "Run a MACE equation-of-state scan on a structure file in "
+                "this chat: energy against volume over isotropic scalings of "
+                "the cell, fitted for the bulk modulus, the equilibrium volume "
+                "v_0 and energy e_0. The user confirms each run."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "structure_content": _STRUCTURE_PARAM,
-                    "structure_name": _STRUCTURE_NAME_PARAM,
-                    "arch": {"type": "string", "description": _ARCH_SCHEMA_NOTE},
+                    "file_name": _file_name_param(),
                     "min_volume": {
                         "type": "number",
                         "description": "Minimum volume scaling factor. Default 0.95.",
@@ -217,7 +209,7 @@ TOOL_SCHEMA: list[dict] = [
                         "description": "Number of volume points to sample. Default 7.",
                     },
                 },
-                "required": ["structure_content", "structure_name"],
+                "required": ["file_name"],
                 "additionalProperties": False,
             },
         },
@@ -227,27 +219,16 @@ TOOL_SCHEMA: list[dict] = [
         "function": {
             "name": "run_mlip_neb",
             "description": (
-                "Run a real local MLIP (MACE) nudged elastic band (NEB) "
-                "calculation between two structures (e.g. before/after a "
-                "diffusion hop) to estimate the migration barrier. Executes "
-                "actual compute on the user's machine. Both structures must "
-                "already be in CIF form (e.g. from prior get_structure or "
-                "geometry-optimization calls)."
+                "Run a MACE nudged elastic band (NEB) calculation between two "
+                "structure files in this chat, the states before and after a "
+                "hop with the same atoms, to estimate its barrier. The user "
+                "confirms each run."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "init_structure_content": {
-                        "type": "string",
-                        "description": "Initial-state structure's CIF content.",
-                    },
-                    "init_structure_name": _STRUCTURE_NAME_PARAM,
-                    "final_structure_content": {
-                        "type": "string",
-                        "description": "Final-state structure's CIF content.",
-                    },
-                    "final_structure_name": _STRUCTURE_NAME_PARAM,
-                    "arch": {"type": "string", "description": _ARCH_SCHEMA_NOTE},
+                    "init_file_name": _file_name_param("The initial state"),
+                    "final_file_name": _file_name_param("The final state"),
                     "n_images": {
                         "type": "integer",
                         "description": "Number of intermediate NEB images. Default 15.",
@@ -257,12 +238,7 @@ TOOL_SCHEMA: list[dict] = [
                         "description": "Force convergence, eV/Å. Default 0.1.",
                     },
                 },
-                "required": [
-                    "init_structure_content",
-                    "init_structure_name",
-                    "final_structure_content",
-                    "final_structure_name",
-                ],
+                "required": ["init_file_name", "final_file_name"],
                 "additionalProperties": False,
             },
         },
@@ -272,19 +248,17 @@ TOOL_SCHEMA: list[dict] = [
         "function": {
             "name": "run_mlip_phonons",
             "description": (
-                "Run a real local MLIP (MACE) phonon calculation (via "
-                "Phonopy): band structure plus thermal properties (heat "
-                "capacity, entropy, free energy) across a temperature "
-                "range. Executes actual compute on the user's machine, and "
-                "is the most expensive of these 5 calc types (supercell "
-                "displacements) -- mention that before suggesting it."
+                "Run a MACE phonon calculation (Phonopy) on a structure file "
+                "in this chat: the band structure and thermal properties "
+                "(heat capacity, entropy, free energy) over temperature. The "
+                "costliest of the five, since it evaluates a supercell per "
+                "displacement; at most 500 atoms in the supercell. The user "
+                "confirms each run."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "structure_content": _STRUCTURE_PARAM,
-                    "structure_name": _STRUCTURE_NAME_PARAM,
-                    "arch": {"type": "string", "description": _ARCH_SCHEMA_NOTE},
+                    "file_name": _file_name_param(),
                     "supercell": {
                         "type": "integer",
                         "description": "Supercell scale factor. Default 2.",
@@ -294,7 +268,7 @@ TOOL_SCHEMA: list[dict] = [
                         "description": "Atomic displacement in Å. Default 0.01.",
                     },
                 },
-                "required": ["structure_content", "structure_name"],
+                "required": ["file_name"],
                 "additionalProperties": False,
             },
         },
@@ -310,6 +284,8 @@ TOOL_DISPATCH: dict[str, Callable[..., Awaitable]] = {
 }
 
 CONFIRMATION_REQUIRED: set[str] = set(TOOL_DISPATCH)
+# All five read the chat's structure files.
+CONTEXT_TOOLS: set[str] = set(TOOL_DISPATCH)
 
 _CALC_DESCRIPTIONS = {
     "run_mlip_singlepoint": "a single-point energy/forces calculation",
@@ -321,13 +297,11 @@ _CALC_DESCRIPTIONS = {
 
 
 def _confirmation_label(name: str, args: dict) -> str:
-    struct_name = (
-        args.get("structure_name") or args.get("init_structure_name") or "the structure"
-    )
-    return (
-        f"Run {_CALC_DESCRIPTIONS.get(name, name)} on {struct_name!r} "
-        "locally using MACE? This executes real compute on your machine."
-    )
+    if name == "run_mlip_neb":
+        on = f"from {args.get('init_file_name')!r} to {args.get('final_file_name')!r}"
+    else:
+        on = f"on {args.get('file_name')!r}"
+    return f"Run {_CALC_DESCRIPTIONS.get(name, name)} {on} with MACE?"
 
 
 CONFIRMATION_LABELS: dict[str, Callable[[dict], str]] = {

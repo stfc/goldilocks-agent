@@ -10,18 +10,18 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from goldilocks_agent.core_api import CoreFailure
 from goldilocks_agent.dft_draft import DftDraft
+from goldilocks_agent.tools.chat_structures import (
+    TRUNCATED_ATTACHMENT_MARKER,
+    chat_structures,
+    infer_extension,
+    missing_structure_text,
+)
 from goldilocks_agent.tools.dft_workbench.review import (
     failure_text,
     review_for_model,
     structure_summary,
 )
-from goldilocks_agent.tools.dft_workbench.structures import (
-    TRUNCATED_ATTACHMENT_MARKER,
-    chat_structures,
-    infer_extension,
-    missing_structure_text,
-    structure_input,
-)
+from goldilocks_agent.tools.dft_workbench.tool import structure_input
 
 FIXTURES = Path(__file__).resolve().parents[2] / "app" / "src" / "__fixtures__" / "core"
 SI = json.loads((FIXTURES / "structure.json").read_text())["structure_content"]
@@ -123,8 +123,10 @@ def test_formats_are_inferred_from_the_name_else_the_text() -> None:
 
 def test_a_missing_name_lists_the_names_there_are() -> None:
     found = chat_structures([HumanMessage(content=_attached("Si.cif", SI))])
-    assert '"Si.cif"' in missing_structure_text("si.cif", found)
-    assert "has no structure files yet" in missing_structure_text("x", [])
+    assert '"Si.cif"' in missing_structure_text("si.cif", found, "dft_open_structure")
+    assert "has no structure files yet" in missing_structure_text(
+        "x", [], "dft_open_structure"
+    )
 
 
 def test_the_review_keeps_values_and_sources_not_provenance() -> None:
