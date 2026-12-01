@@ -1,5 +1,6 @@
 // The web build's All Tools page: what it offers, and what only the local
-// version has (#83). No model involved.
+// version has (#83; MLIP Playground joined the website in #160). No model
+// involved.
 import { expect, test } from "@playwright/test";
 import { openApp } from "./helpers";
 
@@ -8,6 +9,7 @@ test("All Tools separates the local version's tools from the ones coming everywh
   await page.getByTitle("Expand all tools").click();
   await expect(page.locator(".tools-overview-card:not(.coming-soon) strong")).toHaveText([
     "Find in Databases",
+    "MLIP Playground",
     "DFT Workbench",
     "Post Analysis",
   ]);
@@ -20,7 +22,6 @@ test("All Tools separates the local version's tools from the ones coming everywh
     "Coming soon",
   ]);
   await expect(page.locator(".tools-overview-card.coming-soon strong")).toHaveText([
-    "MLIP Playground",
     "AiiDAlab-QE",
     "Beyond DFT",
   ]);

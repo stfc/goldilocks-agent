@@ -578,15 +578,15 @@ def test_conversation_search_404s_in_the_shared_deployment(
 
 @pytest.mark.parametrize(
     ("shared", "mlip_enabled", "installs"),
-    [("0", "1", True), ("0", "0", False), ("1", "1", False)],
+    [("0", "1", True), ("0", "0", False), ("1", "1", True), ("1", "0", False)],
 )
 def test_server_installs_mlip_at_startup_only_where_it_runs(
     tmp_path, monkeypatch, shared: str, mlip_enabled: str, installs: bool
 ) -> None:
     """#22: MLIP Playground's environment is installed when the server
     starts, not inside the first calculation -- and only where MLIP runs:
-    enabled, and offered by this deployment's profile. Once installed, the
-    first worker warms (#162)."""
+    enabled, and offered by this deployment's profile, which the website's
+    is too since #160. Once installed, the first worker warms (#162)."""
     from goldilocks_agent.tools.mlip_playground import workers
 
     monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", shared)
@@ -638,15 +638,24 @@ def test_a_bad_mlip_device_stops_the_server_at_startup(tmp_path, monkeypatch) ->
         pass
 
 
-def test_mlip_routes_404_in_the_shared_deployment(tmp_path, monkeypatch) -> None:
-    """MLIP Playground is offered by the local version only -- on the web
-    deployment every `/api/mlip/*` route must refuse before touching the
-    `janus` CLI, even with GOLDILOCKS_AGENT_MLIP_ENABLED on."""
+def test_the_shared_deployments_mlip_routes_run_only_on_the_gpu(
+    tmp_path, monkeypatch
+) -> None:
+    """Since #160 the website offers MLIP Playground, so its routes are open
+    there. Without the GPU and its budget they refuse before any worker
+    starts (#20, fail closed), whatever GOLDILOCKS_AGENT_MLIP_ENABLED says."""
+    from goldilocks_agent.tools.mlip_playground import environment
+
     monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "1")
     monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", "1")
+    monkeypatch.delenv("GOLDILOCKS_AGENT_MLIP_DEVICE", raising=False)
+    monkeypatch.delenv("GOLDILOCKS_AGENT_MLIP_GPU_POOL_GB", raising=False)
+    monkeypatch.setattr(environment, "start_install", lambda on_ready=None: None)
+    monkeypatch.setattr(environment, "check_ready", lambda: None)
+    monkeypatch.setattr(environment, "janus_installed", lambda path: True)
 
     # A gate regression must fail here, not start a real janus-core worker.
-    async def _worker_reached(job):
+    async def _worker_reached(job, gpu_gib):
         raise AssertionError(f"MLIP gate bypassed: worker reached with {job}")
 
     monkeypatch.setattr(
@@ -668,35 +677,39 @@ def test_mlip_routes_404_in_the_shared_deployment(tmp_path, monkeypatch) -> None
             ("/api/mlip/phonons", structure),
         ]:
             response = client.post(path, json=body)
-            assert response.status_code == 404, path
-            assert "local version" in response.json()["detail"]
+            assert response.status_code == 503, path
+            assert "GOLDILOCKS_AGENT_MLIP_DEVICE=cuda" in response.json()["detail"]
 
 
-def test_web_build_refuses_an_mlip_tool_call_it_never_offered(
+def test_the_web_build_offers_mlip_tools_behind_a_confirmation(
     tmp_path, monkeypatch
 ) -> None:
-    """The web deployment's chat model isn't offered `run_mlip_*`; if it
-    calls one anyway, call_tool answers "unknown tool" -- no confirmation
-    card, nothing run."""
+    """The website's chat model is offered `run_mlip_*` (#160), and a call
+    still waits for the user's confirmation card before anything runs."""
     monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "1")
     with _make_client(tmp_path, monkeypatch) as client:
         calls = _stub_litellm(
             monkeypatch,
             tool="run_mlip_singlepoint",
-            arguments='{"structure_content": "x", "structure_name": "x.cif"}',
+            arguments='{"file_name": "x.cif"}',
         )
         reply = client.post(
             "/api/chat",
             json={
                 "thread_id": "t",
-                "message": {"role": "user", "content": "Run MACE."},
+                "message": {"role": "user", "content": "Run MACE on x.cif."},
             },
         )
     offered = {t["function"]["name"] for t in calls[0]["tools"]}
-    assert not any(name.startswith("run_mlip_") for name in offered)
-    assert "confirmation_needed" not in reply.text
-    assert "Unknown tool: 'run_mlip_singlepoint'" in reply.text
-    assert "Reviewed." in reply.text
+    assert {
+        "run_mlip_singlepoint",
+        "run_mlip_geometry_optimization",
+        "run_mlip_equation_of_state",
+        "run_mlip_neb",
+        "run_mlip_phonons",
+    } <= offered
+    assert "event: confirmation_needed" in reply.text
+    assert "Unknown tool" not in reply.text
 
 
 def test_the_history_carries_a_file_a_tool_call_added() -> None:

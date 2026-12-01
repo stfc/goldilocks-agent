@@ -11,7 +11,8 @@ differs between them:
 The website (`GOLDILOCKS_AGENT_SHARED_DEPLOYMENT`) is a chatbot that changes
 Tool parameters from what the user says, in a few tool calls a turn. The
 local version is an agent that runs things and decides the next step from
-their results, so it gets more tools and a longer turn.
+their results, so it gets a longer turn. Both offer the same Tools since
+MLIP Playground came to the website (#160).
 
 The profile follows the deployment, which is the same for every request a
 process serves, so callers ask `current_profile()` rather than threading it
@@ -97,17 +98,19 @@ class AgentProfile:
         return set(names) <= set(self.tools)
 
 
-# The website: no MLIP Playground (it runs MACE on the user's own machine;
-# Junwen, 2026-11-09), and a short turn.
+# The website: every shipped Tool, MLIP Playground on the VM's GPU (#160,
+# Junwen 2026-12-01; local-only from 2026-11-09 until then), and a short
+# turn. Twelve tool calls fit find -> fetch -> open -> a confirmed MLIP run
+# -> the DFT steps.
 WEB = AgentProfile(
     name="web",
-    tools=(*STRUCTURE_SEARCH_TOOLS, *DFT_WORKBENCH_TOOLS),
+    tools=(*STRUCTURE_SEARCH_TOOLS, *MLIP_PLAYGROUND_TOOLS, *DFT_WORKBENCH_TOOLS),
     prompt=_PROMPT,
-    max_tool_calls_per_turn=6,
-    recursion_limit=20,
+    max_tool_calls_per_turn=12,
+    recursion_limit=30,
 )
 
-# The local version: every shipped Tool, and room for a multi-step turn.
+# The local version: the same Tools, and room for a multi-step turn.
 LOCAL = AgentProfile(
     name="local",
     tools=(*STRUCTURE_SEARCH_TOOLS, *MLIP_PLAYGROUND_TOOLS, *DFT_WORKBENCH_TOOLS),

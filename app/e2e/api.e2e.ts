@@ -21,10 +21,12 @@ test("the single-user routes are refused: preferences, conversations, credential
   expect((await request.post("/api/credentials", { data: { provider: "anthropic", api_key: "x" } })).status()).toBe(404);
 });
 
-test("MLIP Playground is the local version's only", async ({ request }) => {
+test("MLIP Playground's routes are open on the website", async ({ request }) => {
+  // #160. The staging agent doesn't enable MLIP (no GPU here), so a run is
+  // refused with the reason instead of the old 404.
   const response = await request.post("/api/mlip/singlepoint", { data: { structure_content: "x", structure_name: "x.cif" } });
-  expect(response.status()).toBe(404);
-  expect((await response.json()).detail).toContain("local version");
+  expect(response.status()).toBe(503);
+  expect((await response.json()).detail).toContain("GOLDILOCKS_AGENT_MLIP_ENABLED");
 });
 
 test("Materials Project isn't on the website, even by its structure ids", async ({ request }) => {

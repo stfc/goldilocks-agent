@@ -16,7 +16,6 @@ test("Settings says where a visitor's chat goes and what the local version adds,
   await expect(page.locator(".settings-list li")).toHaveText([
     /Claude, OpenAI or Gemini with your own API key/,
     /Materials Project search/,
-    /MLIP Playground/,
     /stay on your computer/,
   ]);
   await expect(page.getByRole("link", { name: "Get the local version" })).toHaveAttribute(

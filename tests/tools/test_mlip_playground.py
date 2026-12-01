@@ -167,15 +167,13 @@ loop_
 """
 
 
-def test_only_the_local_version_offers_mlip_tools_to_the_llm() -> None:
-    """MLIP Playground runs MACE on the user's own machine: the local version
-    offers its tools, the shared web deployment doesn't (2026-11-09). Its
-    dispatch and confirmation entries stay registered; graph.call_tool
-    refuses a tool the deployment didn't offer before reaching them."""
+def test_both_versions_offer_mlip_tools_each_behind_a_confirmation() -> None:
+    """The local version and, since #160, the website offer MLIP
+    Playground's tools; every call waits for the user's confirmation."""
     mlip_names = set(MLIP_TOOL_DISPATCH)
 
     assert set(LOCAL.tools) >= mlip_names
-    assert set(WEB.tools) & mlip_names == set()
+    assert set(WEB.tools) >= mlip_names
     assert set(TOOL_DISPATCH) >= mlip_names
     assert mlip_names <= CONFIRMATION_REQUIRED_TOOLS
 
