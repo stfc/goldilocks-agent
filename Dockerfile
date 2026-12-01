@@ -30,49 +30,23 @@ RUN npm run ${FRONTEND_BUILD_SCRIPT}
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS runtime
 WORKDIR /app
 
-# None of `git`/`curl`/`build-essential`/`gfortran` are in the base slim
-# image -- needed by this stage's own steps below or at *runtime*, by the
-# first `uvx` install of goldilocks-core (core_server.py's
-# `_spawn_command()`), long after this build finishes:
-# - `git`: fetches enumlib below.
+# Neither `curl` nor `build-essential` is in the base slim image -- needed at
+# *runtime*, long after this build finishes:
 # - `curl`: the STFC Cloud pre-warm (deploy/stfc-cloud/core-upgrade/) probes
 #   a throwaway core with it.
 # - `build-essential` (g++/gcc/make): goldilocks-ml's own `dscribe` dependency
 #   has no prebuilt wheel for every platform (confirmed missing on
 #   linux/arm64, 2026-09-25: the install fails with `error: [Errno 2] No
 #   such file or directory: 'g++'` compiling dscribe's C++ extensions from
-#   source) -- required for DFT Workbench on such platforms.
-# - `gfortran`: builds enumlib below (also used to install `libgfortran5`,
-#   the shared library enum.x links against at runtime -- apt pulls it in
-#   as gfortran's own dependency, no separate line needed).
+#   source) -- required for DFT Workbench on such platforms, by the first
+#   `uvx` install of goldilocks-core (core_server.py's `_spawn_command()`).
+# Magnetic orderings need no external program: since goldilocks-core 0.4.0
+# they come from spinforge, an ordinary Python dependency, where 0.3.x ran
+# enumlib's `enum.x`, which this image built from source with git and
+# gfortran.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git curl build-essential gfortran \
+    && apt-get install -y --no-install-recommends curl build-essential \
     && rm -rf /var/lib/apt/lists/*
-
-# enumlib (external dependency for AFM magnetic-ordering enumeration --
-# see goldilocks-core's advisors/magnetic_config.py, which checks
-# `shutil.which("enum.x")` and silently degrades to FM-only, with a
-# warning, if it's missing rather than erroring). Built from source the
-# same way stfc/goldilocks-core#227 builds it for *that* repo's own
-# Dockerfile -- this repo has no enumlib-providing package of its own
-# either (Fortran, not pip-installable). pymatgen, in core's own
-# environment, runs `makeStr.py` as a program, so its shebang names a Python
-# that has numpy, its one dependency: this image's own `/app/.venv` (numpy
-# via ase), as goldilocks-core's image names its venv. Core's `uvx`
-# environment sits in uv's cache under a hashed path, so it can't be named.
-# Pinned to the commit goldilocks-core's own image and CI build (core 0.3.2,
-# its ENUMLIB_COMMIT), so both images list orderings with the same code.
-ARG ENUMLIB_COMMIT=67217859c1cfe6e1d8cfe25b76a1d14a28c6030e
-RUN git clone --quiet https://github.com/msg-byu/enumlib.git /tmp/enumlib \
-    && git -C /tmp/enumlib checkout --quiet "$ENUMLIB_COMMIT" \
-    && git -C /tmp/enumlib submodule update --quiet --init --recursive \
-    && make -C /tmp/enumlib/symlib/src F90=gfortran \
-    && make -C /tmp/enumlib/src F90=gfortran \
-    && make -C /tmp/enumlib/src F90=gfortran enum.x \
-    && install /tmp/enumlib/src/enum.x /usr/local/bin/enum.x \
-    && sed '1s|.*|#!/app/.venv/bin/python3|' /tmp/enumlib/aux_src/makeStr.py > /usr/local/bin/makeStr.py \
-    && chmod +x /usr/local/bin/makeStr.py \
-    && rm -rf /tmp/enumlib
 
 # goldilocks-core itself isn't in the image: core_server.py's PyPI mode
 # installs the release core_pin.json names with `uvx` on first use, into
