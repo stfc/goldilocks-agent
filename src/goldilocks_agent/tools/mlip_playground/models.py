@@ -8,15 +8,12 @@ Field names match janus-api's own helper return dicts field-for-field
 (verified 2026-09-15 against `janus_api/utils/*_helper.py`, back when this
 Tool still shelled out to that vendored FastAPI wrapper) -- and therefore
 also match what the already-built `app/src/App.jsx` MLIP panel already
-reads off `result.raw.*`. `client.py` was later rewritten (2026-09-15, same
-day) to shell out to janus-core's own `janus` CLI directly instead --
-janus-api is gone, but these field names were kept as the stable contract
-with the frontend, not reset to whatever the CLI's own file layout happens
-to call things. One field, `PhononsResult.band_yaml`, lost its original source when
-janus-api's Python-level `write_yaml_band_structure()` call went away with
-it -- `client.py` regenerates it a different way now (a small phonopy
-post-processing subprocess, `./mlip-cli/render_band_yaml.py`, best-effort:
-`None` if that step fails), see `client.py`'s docstring.
+reads off `result.raw.*`. janus-api is gone (replaced by the `janus` CLI on
+2026-09-15, then by a pre-warmed janus-core worker on 2026-12-01, #162), but
+these field names were kept as the stable contract with the frontend: the
+worker (`mlip-cli/worker.py`) answers in exactly these names.
+`PhononsResult.band_yaml` is janus-core's own phonopy band YAML, with
+eigenvectors, for the phonon visualizer.
 
 Every model also carries a `_LLM_EXCLUDE` set of its heavy visual/array
 fields (SVG plot strings, extxyz trajectories, full CIF blobs) and a

@@ -860,7 +860,7 @@ flowchart TB
 > ① 图里 core 那个框原来写"MCP 还是直接 import —— 待决"（ecosystem 副本改成过"全部走 MCP"），2026-11-23 改成现在的决定。
 > `SRV → CORE` 是 HTTP 到 `goldilocks serve http` 子进程（`127.0.0.1:8000`）。内嵌 Workbench 的请求由浏览器发出，
 > 经 `server.py` 原样转发给 core（`CORE_PROXIED_PATHS`）；聊天的 DFT 工具在 SRV 里执行（#142）。
-> ② 没有 `janus-api`：MLIP 在隔离的 `mlip-cli/` 环境里调 `janus` CLI（2026-09-15 改），MLIP Playground 只在本地版提供。
+> ② 没有 `janus-api`：MLIP 在隔离的 `mlip-cli/` 环境里跑，2026-09-15 起每次调 `janus` CLI，2026-12-01 起改为预热的 janus-core worker（#162，见十五节开头补记）。MLIP Playground 只在本地版提供。
 > ③ 浏览器与 SRV 之间没有 token（10.1 第 2、3 条没做）。
 > ④ SRV 不碰用户磁盘上的工作目录（见 9.1 的注）。
 
@@ -2279,6 +2279,18 @@ non-test callers... dead code, not an edge worth keeping"）——core 自己
 > extxyz/yaml/dat/svg）。上面"agent 仍可调用 janus-api"这句已经不是现状，
 > 留着只是记录当时的决定。
 
+> ⚠️ **2026-12-01 补记（Junwen，#162）**：每次计算起一个 `janus` CLI 进程的做法
+> 换掉了。CLI 每次都要重新 import torch、加载 MACE 模型（Mac CPU 上 NaCl 单点
+> 2.75 s，真正计算只占 0.08 s），GPU 上还要再初始化 CUDA。现在 `mlip-cli/worker.py`
+> 先加载好模型待命，任务来了直接算，算完进程退出，同时预热下一个（与 core 的 mMACE
+> 排序 worker 同一模式，core#285）；同一个单点经 HTTP 从约 3 s 降到约 0.35 s。
+> - 没有端口、没有常驻服务；janus-core 仍只在 `mlip-cli/` 的隔离环境里，agent 不
+>   import 它。
+> - 结果直接来自 janus-core 的 Python API，不再解析输出文件；声子的 band.yaml 由
+>   janus-core 自己写（带本征矢），`render_band_yaml.py` 删掉了。
+> - 没有选回 janus-api 那种常驻 HTTP 服务：一个任务结束内存和显存就归还，超时或
+>   取消只杀这一个任务的进程组。
+
 > ⚠️⚠️ **2026-09-15 补（用户指出，改变了本节以下几条"怎么调"的前提）：
 > agent 要控制的工作流不只涉及 core，`janus-core` 和 `aiida-core` **各自也有
 > 自己的 MCP 接口**，不是本节原来假设的"HTTP API"（janus）/"agent 自己的
@@ -3222,7 +3234,7 @@ sink · sink 只做格式翻译不重新决策）。这条待决因此**没有�
 细节，落地时会长在 17.4 图里的一个节点上，不构成需要新增 subagent 的理由。
 
 > ⚠️ **现状（2026-11-06 注，2026-11-23 从 ecosystem 副本并入并更新）**：还没有 supervisor 或路由层，也没有 search/knowledge-digest 子图，
-> `build_graph()` 只有 `llm`、`tool` 两个节点（扁平图）。AiiDA 没建；janus 走 CLI，MLIP Playground 只在本地版提供。
+> `build_graph()` 只有 `llm`、`tool` 两个节点（扁平图）。AiiDA 没建；janus 在预热的 worker 进程里跑（2026-12-01 起，#162），MLIP Playground 只在本地版提供。
 
 ### 17.10 ★★ 已定（2026-09-15）：interrupt 在 UI 上的形状
 
@@ -3525,7 +3537,8 @@ sink · sink 只做格式翻译不重新决策）。这条待决因此**没有�
 - ✅ ★★ **MLIP 归 `janus-core`**；janus 是生态图上的**外部服务**（与 PSDI / SCARF 同类），
       **不是第五个包**。~~agent 仍可调 `janus-api`~~ → 2026-09-15 晚间：`janus-api`
       拆掉了，agent 直接拉 `janus-core` 自己的 CLI 子进程，见十五节开头补记
-      （2026-11-23 现状：MLIP 在 `mlip-cli/` 里调 `janus` CLI，MLIP Playground 只在本地版提供）
+      （2026-11-23 现状：MLIP 在 `mlip-cli/` 里调 `janus` CLI，MLIP Playground 只在本地版提供；
+      2026-12-01 起改为 `mlip-cli/` 里预热的 janus-core worker，#162）
 - ✅ ⚠️ **结构的来历由 agent 记**：原始来源 + 中间经过了什么（janus + 模型 + 参数）。
       **core 只记一个源哈希，MLIP 弛豫后那条链会断得很隐蔽**
 - ✅ ★★★ **agent 从"顾问"扩展为可执行者——AiiDA 同样是外部服务，机制是「一份参数、
@@ -3810,7 +3823,7 @@ sink · sink 只做格式翻译不重新决策）。这条待决因此**没有�
       ⚠️⚠️ **2026-09-15 待重新评估**：这条"不重写成 MCP"的前提是"janus 只有
       FastAPI，没有 MCP"——用户指出 `janus-core` 实际也有自己的 MCP 接口
       （见十五节首），如果属实，这条决定可能要重新考虑，还没有定论
-      （⚠️ 2026-11-06 注，2026-11-23 从 ecosystem 副本并入并更新：被实现推翻。2026-09-15 起不再有 `janus-api`，MLIP 每次调用在 `mlip-cli/` 里跑 `janus` CLI，没有常驻服务和端口；"用户配置了才开"仍成立（`GOLDILOCKS_AGENT_MLIP_ENABLED`）；MLIP Playground 只在本地版提供。core 一侧也没走 stdio，同样占端口，见十四之三）
+      （⚠️ 2026-11-06 注，2026-11-23 从 ecosystem 副本并入并更新：被实现推翻。2026-09-15 起不再有 `janus-api`，MLIP 每次调用在 `mlip-cli/` 里跑 `janus` CLI，没有常驻服务和端口（2026-12-01 起改为每个任务一个预热 worker 进程，仍没有端口，#162）；"用户配置了才开"仍成立（`GOLDILOCKS_AGENT_MLIP_ENABLED`）；MLIP Playground 只在本地版提供。core 一侧也没走 stdio，同样占端口，见十四之三）
 - [x] ~~janus 的结果进不进 core 的 provenance~~ → **形状已定，但 ⚠️ 第一阶段不做**
       （2026-09-10，用户定：**janus 暂缓，以后还是要做**）。
       记在 **agent 的 DB**，不进 `goldilocks.json` —— 答案已经在 `structures` 表里：

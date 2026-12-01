@@ -22,8 +22,8 @@ src/goldilocks_agent/   Python package: LangGraph orchestration, the HTTP/SSE se
 app/                    React/Vite frontend: chat and the Tools panel. DFT Workbench's inline
                         panel and full-page view embed goldilocks-core's published Workbench UI
                         (design doc §13). Not called "web": goldilocks-core/web is a different product.
-mlip-cli/               Its own project, just a `janus-core[mace]` pin: keeps torch/mace out of
-                        goldilocks-agent's environment. MLIP Playground runs `janus` inside it.
+mlip-cli/               Its own project, a `janus-core[mace]` pin: keeps torch/mace out of
+                        goldilocks-agent's environment. MLIP Playground's worker.py runs inside it.
 deploy/stfc-cloud/      The website's deployment on STFC Cloud
 tests/                  Backend tests; app/e2e/ has the web build's end-to-end tests
 docs/                   This site, plus the internal design documents
@@ -127,9 +127,18 @@ calculations refuse with "still installing". `uv run poe install-mlip` does
 the same by hand, and the real-janus tests
 (`tests/tools/test_mlip_playground.py`, `-m integration`) need it.
 
-`mlip-cli/pyproject.toml` pins janus-core, because `client.py` parses the
-files that version writes. To bump it: change the pin, `uv lock --project
-mlip-cli`, `uv run poe install-mlip`, then run the real-janus tests.
+Calculations run in `mlip-cli/worker.py`, through janus-core's Python API
+(#162). The server keeps one worker warm, with the MACE model already
+loaded; a calculation takes it, and the next one starts warming at once.
+Each worker runs one job and exits, and every way out (result, error,
+timeout, cancellation) kills its whole process group
+(`tools/mlip_playground/workers.py`). `GOLDILOCKS_AGENT_MLIP_DEVICE=cuda`
+runs it on the GPU.
+
+`mlip-cli/pyproject.toml` pins janus-core, because `worker.py` calls that
+version's API with the `janus` CLI's defaults. To bump it: change the pin,
+`uv lock --project mlip-cli`, `uv run poe install-mlip`, then run the
+real-janus tests.
 
 ### Local-only and coming-soon Tools
 

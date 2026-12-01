@@ -57,7 +57,7 @@ def _make_client(tmp_path, monkeypatch):
     # No test installs the real MLIP Playground environment at startup.
     monkeypatch.setattr(
         "goldilocks_agent.tools.mlip_playground.environment.start_install",
-        lambda: None,
+        lambda on_ready=None: None,
     )
     from goldilocks_agent.server import app
 
@@ -585,17 +585,30 @@ def test_server_installs_mlip_at_startup_only_where_it_runs(
 ) -> None:
     """#22: MLIP Playground's environment is installed when the server
     starts, not inside the first calculation -- and only where MLIP runs:
-    enabled, and offered by this deployment's profile."""
+    enabled, and offered by this deployment's profile. Once installed, the
+    first worker warms (#162)."""
+    from goldilocks_agent.tools.mlip_playground import workers
+
     monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", shared)
     monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", mlip_enabled)
     client = _make_client(tmp_path, monkeypatch)
     started = []
     monkeypatch.setattr(
         "goldilocks_agent.tools.mlip_playground.environment.start_install",
-        lambda: started.append(True),
+        lambda on_ready=None: started.append(on_ready),
     )
     with client:
-        assert started == ([True] if installs else [])
+        assert started == ([workers.warm_standby] if installs else [])
+
+
+def test_a_bad_mlip_device_stops_the_server_at_startup(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "0")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", "1")
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_DEVICE", "gpu")
+    client = _make_client(tmp_path, monkeypatch)
+
+    with pytest.raises(ValueError, match="GOLDILOCKS_AGENT_MLIP_DEVICE"), client:
+        pass
 
 
 def test_mlip_routes_404_in_the_shared_deployment(tmp_path, monkeypatch) -> None:
@@ -605,13 +618,12 @@ def test_mlip_routes_404_in_the_shared_deployment(tmp_path, monkeypatch) -> None
     monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "1")
     monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", "1")
 
-    # A gate regression must fail here, not start a multi-GB `uv sync` of
-    # ./mlip-cli on the way to the real CLI.
-    async def _cli_reached(*args):
-        raise AssertionError(f"MLIP gate bypassed: janus CLI reached with {args}")
+    # A gate regression must fail here, not start a real janus-core worker.
+    async def _worker_reached(job):
+        raise AssertionError(f"MLIP gate bypassed: worker reached with {job}")
 
     monkeypatch.setattr(
-        "goldilocks_agent.tools.mlip_playground.client._run_in_mlip_cli", _cli_reached
+        "goldilocks_agent.tools.mlip_playground.workers.run_job", _worker_reached
     )
     structure = {"structure_content": "not a real cif", "structure_name": "x.cif"}
     neb = {

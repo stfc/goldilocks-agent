@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from goldilocks_agent.agent_profile import LOCAL, WEB
+from goldilocks_agent.config import read_mlip_device
 from goldilocks_agent.tools import (
     CONFIRMATION_REQUIRED_TOOLS,
     TOOL_DISPATCH,
@@ -41,6 +42,7 @@ from goldilocks_agent.tools.mlip_playground import (
     run_neb,
     run_phonons,
     run_singlepoint,
+    workers,
 )
 from goldilocks_agent.tools.mlip_playground.tool import (
     TOOL_DISPATCH as MLIP_TOOL_DISPATCH,
@@ -243,27 +245,18 @@ def test_result_summaries_degrade_gracefully_with_no_data() -> None:
     assert "no thermal properties" in PhononsResult().summary()
 
 
-def _record_janus_inputs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    """Replaces every `./mlip-cli` subprocess with a no-op. Each `janus` call
-    appends its arguments, its run directory (the `--file-prefix` parent)
-    and, per structure flag, the input path and the content it holds at call
-    time."""
-    calls = []
+def _record_jobs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """Replaces the worker with a recorder: each job is appended, and answered
+    with an empty result (every result model field is optional)."""
+    jobs: list[dict] = []
 
-    async def fake_run_in_mlip_cli(executable: str, *args: str) -> None:
-        if executable != "janus":
-            return
-        argv = list(args)
-        inputs = {}
-        for flag in ("--struct", "--init-struct", "--final-struct"):
-            if flag in argv:
-                path = Path(argv[argv.index(flag) + 1])
-                inputs[flag] = (path, path.read_text())
-        run_dir = Path(argv[argv.index("--file-prefix") + 1]).parent
-        calls.append({"argv": argv, "run_dir": run_dir, "inputs": inputs})
+    async def fake_run_job(job: dict) -> dict:
+        jobs.append(job)
+        return {}
 
-    monkeypatch.setattr(client, "_run_in_mlip_cli", fake_run_in_mlip_cli)
-    return calls
+    monkeypatch.setattr(client, "_require_enabled", lambda: None)
+    monkeypatch.setattr(workers, "run_job", fake_run_job)
+    return jobs
 
 
 @pytest.mark.parametrize(
@@ -279,112 +272,163 @@ def _record_janus_inputs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
         ("", "structure"),
     ],
 )
-def test_structure_name_only_names_a_file_inside_the_run_directory(
+def test_a_structure_reaches_the_worker_as_a_plain_file_name(
     monkeypatch: pytest.MonkeyPatch, name: str, file_name: str
 ) -> None:
-    calls = _record_janus_inputs(monkeypatch)
+    """The name comes from the request or the LLM; the worker writes the file
+    under it, so no separator or leading dot may survive."""
+    jobs = _record_jobs(monkeypatch)
 
     asyncio.run(run_singlepoint(_NACL_CIF, name))
 
-    run_dir, inputs = calls[0]["run_dir"], calls[0]["inputs"]
-    assert inputs["--struct"] == (run_dir / "input" / file_name, _NACL_CIF)
+    assert jobs[0]["structure"] == {"name": file_name, "content": _NACL_CIF}
 
 
 @pytest.mark.parametrize(
-    "run",
-    [run_singlepoint, run_geometry_optimization, run_equation_of_state, run_phonons],
+    ("run", "kwargs", "calculation", "params"),
+    [
+        (run_singlepoint, {}, "singlepoint", {}),
+        (
+            run_geometry_optimization,
+            {"fmax": 0.05, "steps": 20, "relax_mode": "cell"},
+            "geomopt",
+            {"fmax": 0.05, "steps": 20, "relax_mode": "cell"},
+        ),
+        (
+            run_equation_of_state,
+            {"min_volume": 0.9, "max_volume": 1.1, "n_volumes": 5},
+            "eos",
+            {"min_volume": 0.9, "max_volume": 1.1, "n_volumes": 5},
+        ),
+        (
+            run_phonons,
+            {"supercell": 3, "displacement": 0.02},
+            "phonons",
+            {"supercell": 3, "displacement": 0.02},
+        ),
+    ],
 )
-def test_every_calculation_writes_its_structure_inside_the_run_directory(
-    monkeypatch: pytest.MonkeyPatch, run
+def test_each_calculation_sends_its_structure_and_parameters(
+    monkeypatch: pytest.MonkeyPatch, run, kwargs: dict, calculation: str, params: dict
 ) -> None:
-    calls = _record_janus_inputs(monkeypatch)
+    jobs = _record_jobs(monkeypatch)
 
-    asyncio.run(run(_NACL_CIF, "../outside.cif"))
+    asyncio.run(run(_NACL_CIF, "../outside.cif", **kwargs))
 
-    run_dir, inputs = calls[0]["run_dir"], calls[0]["inputs"]
-    assert inputs["--struct"] == (run_dir / "input" / "_outside.cif", _NACL_CIF)
+    assert jobs == [
+        {
+            "calculation": calculation,
+            "params": params,
+            "structure": {"name": "_outside.cif", "content": _NACL_CIF},
+        }
+    ]
 
 
-def test_neb_endpoints_with_the_same_name_stay_separate(
+def test_neb_sends_both_endpoints_even_with_the_same_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Two uploads called POSCAR used to share one path, so the final
-    structure overwrote the initial one and NEB ran final -> final."""
-    calls = _record_janus_inputs(monkeypatch)
+    structure overwrote the initial one and NEB ran final -> final. The
+    worker writes each endpoint into its own directory."""
+    jobs = _record_jobs(monkeypatch)
 
     asyncio.run(
-        run_neb(_AL_VACANCY_INIT_CIF, "POSCAR", _AL_VACANCY_FINAL_CIF, "POSCAR")
+        run_neb(
+            _AL_VACANCY_INIT_CIF,
+            "POSCAR",
+            _AL_VACANCY_FINAL_CIF,
+            "POSCAR",
+            n_images=5,
+            fmax=0.2,
+        )
     )
 
-    run_dir, inputs = calls[0]["run_dir"], calls[0]["inputs"]
-    assert inputs["--init-struct"] == (
-        run_dir / "init" / "POSCAR",
-        _AL_VACANCY_INIT_CIF,
-    )
-    assert inputs["--final-struct"] == (
-        run_dir / "final" / "POSCAR",
-        _AL_VACANCY_FINAL_CIF,
+    assert jobs == [
+        {
+            "calculation": "neb",
+            "params": {"n_images": 5, "fmax": 0.2},
+            "init_structure": {"name": "POSCAR", "content": _AL_VACANCY_INIT_CIF},
+            "final_structure": {"name": "POSCAR", "content": _AL_VACANCY_FINAL_CIF},
+        }
+    ]
+
+
+def test_only_mace_mp_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The worker loads MACE-MP only; another arch fails before any job."""
+    jobs = _record_jobs(monkeypatch)
+
+    with pytest.raises(RuntimeError, match="MACE-MP"):
+        asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif", arch="chgnet"))
+    assert jobs == []
+
+
+def test_a_worker_result_becomes_the_result_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The worker answers in the result model's own field names."""
+    monkeypatch.setattr(client, "_require_enabled", lambda: None)
+
+    async def fake_run_job(job: dict) -> dict:
+        return {"final_energy": -3.28, "max_force": 0.01, "optimised_structure": "x"}
+
+    monkeypatch.setattr(workers, "run_job", fake_run_job)
+
+    result = asyncio.run(run_geometry_optimization(_NACL_CIF, "NaCl.cif"))
+
+    assert result == GeomOptResult(
+        final_energy=-3.28, max_force=0.01, optimised_structure="x"
     )
 
 
 @pytest.mark.parametrize(
-    "run",
-    [run_singlepoint, run_geometry_optimization, run_equation_of_state, run_phonons],
+    ("value", "device"), [(None, "cpu"), ("", "cpu"), ("CUDA", "cuda")]
 )
-def test_mace_mp_runs_name_the_model_the_install_downloaded(
-    monkeypatch: pytest.MonkeyPatch, run
+def test_workers_load_the_installed_model_on_the_configured_device(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, device: str
 ) -> None:
-    """janus gets `--model` explicitly, so it never picks (and downloads,
-    inside a request) a model other than the one installed at startup."""
-    calls = _record_janus_inputs(monkeypatch)
+    """The worker runs in ./mlip-cli's environment without syncing it (#22),
+    loads the model the startup install downloaded, on
+    GOLDILOCKS_AGENT_MLIP_DEVICE."""
+    if value is None:
+        monkeypatch.delenv("GOLDILOCKS_AGENT_MLIP_DEVICE", raising=False)
+    else:
+        monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_DEVICE", value)
+    cli_path = environment.mlip_cli_path()
 
-    asyncio.run(run(_NACL_CIF, "NaCl.cif"))
+    assert workers._worker_command() == [
+        *("uv", "run", "--no-sync", "--project", str(cli_path), "python"),
+        str(cli_path / "worker.py"),
+        *("--device", device, "--model", environment.MACE_MP_MODEL),
+    ]
 
-    argv = calls[0]["argv"]
-    assert argv[argv.index("--arch") + 1] == "mace_mp"
-    assert argv[argv.index("--model") + 1] == environment.MACE_MP_MODEL
+
+def test_an_unknown_mlip_device_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No mps: MACE-MP runs in float64, which MPS doesn't support."""
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_DEVICE", "mps")
+
+    with pytest.raises(ValueError, match="cpu, cuda"):
+        read_mlip_device()
 
 
 def _fake_mlip_cli(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, janus_installed: bool
-) -> list[list[str]]:
-    """Points the client at a stand-in `./mlip-cli` in `tmp_path`, enables
-    MLIP, and replaces subprocess creation with a recorder of each argv that
-    exits 0."""
+) -> list[dict]:
+    """Points the client at a stand-in `./mlip-cli` in `tmp_path` and enables
+    MLIP; jobs that reach the worker are recorded."""
     cli_path = tmp_path / "mlip-cli"
     (cli_path / ".venv" / "bin").mkdir(parents=True)
     if janus_installed:
         (cli_path / ".venv" / "bin" / "janus").touch()
     monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", "1")
     monkeypatch.setattr(client, "mlip_cli_path", lambda: cli_path)
-    spawned: list[list[str]] = []
+    jobs: list[dict] = []
 
-    class _Done:
-        returncode = 0
+    async def fake_run_job(job: dict) -> dict:
+        jobs.append(job)
+        return {}
 
-        async def communicate(self):
-            return b"", b""
-
-    async def fake_exec(*args, **kwargs):
-        spawned.append(list(args))
-        return _Done()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    return spawned
-
-
-def test_janus_runs_without_syncing_its_environment(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A calculation never installs anything: `uv run --no-sync`, so its
-    timeout covers the calculation alone (#22)."""
-    spawned = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=True)
-
-    asyncio.run(client._run_janus("singlepoint", "--struct", "x.cif"))
-
-    cli_path = str(tmp_path / "mlip-cli")
-    janus = ["uv", "run", "--no-sync", "--project", cli_path, "janus"]
-    assert spawned == [[*janus, "singlepoint", "--struct", "x.cif"]]
+    monkeypatch.setattr(workers, "run_job", fake_run_job)
+    return jobs
 
 
 @pytest.mark.parametrize(
@@ -401,26 +445,27 @@ def test_calculations_refuse_during_or_after_a_failed_startup_install(
     failure: str | None,
     message: str,
 ) -> None:
-    spawned = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=True)
+    jobs = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=True)
     monkeypatch.setattr(environment, "_status", status)
     monkeypatch.setattr(environment, "_failure", failure)
 
     with pytest.raises(RuntimeError, match=message):
         asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
-    assert spawned == []
+    assert jobs == []
 
 
 def test_calculations_refuse_when_janus_isnt_installed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """No startup install ran in this process and `./mlip-cli` has no janus:
-    say how to install it rather than letting `uv run --no-sync` fail."""
-    spawned = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=False)
+    say how to install it rather than starting a worker that can't import
+    janus-core."""
+    jobs = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=False)
     monkeypatch.setattr(environment, "_status", "not_started")
 
     with pytest.raises(RuntimeError, match="poe install-mlip"):
         asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
-    assert spawned == []
+    assert jobs == []
 
 
 def _record_install_steps(
@@ -503,18 +548,39 @@ def test_the_committed_lockfile_matches_the_janus_core_pin() -> None:
     assert f'name = "janus-core"\nversion = "{version}"' in lock
 
 
+def _run_with_worker(calculation):
+    """Runs a real calculation on its own event loop, then kills the standby
+    worker it left warming, on the same loop."""
+
+    async def run_then_shut_down():
+        try:
+            return await calculation
+        finally:
+            await workers.shutdown()
+
+    return asyncio.run(run_then_shut_down())
+
+
 @pytest.mark.integration
 @requires_mlip_enabled
-def test_run_singlepoint_against_real_janus_cli() -> None:
-    result = asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
+def test_run_singlepoint_against_real_janus_core() -> None:
+    result = _run_with_worker(run_singlepoint(_NACL_CIF, "NaCl.cif"))
     assert result.energy is not None
+    assert result.forces and len(result.forces) == 2
+    assert result.stress and len(result.stress) == 3
 
 
 @pytest.mark.integration
 @requires_mlip_enabled
-def test_run_geomopt_against_real_janus_cli() -> None:
-    result = asyncio.run(
-        run_geometry_optimization(_NACL_CIF, "NaCl.cif", fmax=0.2, steps=50)
+@pytest.mark.parametrize("relax_mode", ["ionic", "cell", "full"])
+def test_run_geomopt_against_real_janus_core(relax_mode: str) -> None:
+    """Every relax mode the panel offers. "cell" failed through the `janus`
+    CLI, which rejected `hydrostatic_strain` passed in `filter_kwargs` next
+    to `--opt-cell-lengths` (#162)."""
+    result = _run_with_worker(
+        run_geometry_optimization(
+            _NACL_CIF, "NaCl.cif", fmax=0.2, steps=50, relax_mode=relax_mode
+        )
     )
     assert result.final_energy is not None
     assert result.optimised_structure
@@ -522,8 +588,8 @@ def test_run_geomopt_against_real_janus_cli() -> None:
 
 @pytest.mark.integration
 @requires_mlip_enabled
-def test_run_eos_against_real_janus_cli() -> None:
-    result = asyncio.run(run_equation_of_state(_NACL_CIF, "NaCl.cif"))
+def test_run_eos_against_real_janus_core() -> None:
+    result = _run_with_worker(run_equation_of_state(_NACL_CIF, "NaCl.cif"))
     assert result.bulk_modulus is not None
     assert result.bulk_modulus > 0
     assert result.v_0 is not None
@@ -535,12 +601,12 @@ def test_run_eos_against_real_janus_cli() -> None:
 
 @pytest.mark.integration
 @requires_mlip_enabled
-def test_run_neb_against_real_janus_cli() -> None:
+def test_run_neb_against_real_janus_core() -> None:
     """First-ever real run of `run_neb` (previously only checked against
     source, never executed) -- an Al FCC nearest-neighbour vacancy hop, the
     smallest structure that still makes a legitimate two-endpoint NEB case
     (see `_AL_VACANCY_INIT_CIF`'s comment for why this structure)."""
-    result = asyncio.run(
+    result = _run_with_worker(
         run_neb(
             _AL_VACANCY_INIT_CIF,
             "Al_vacancy_init.cif",
@@ -560,8 +626,8 @@ def test_run_neb_against_real_janus_cli() -> None:
 
 @pytest.mark.integration
 @requires_mlip_enabled
-def test_run_phonons_against_real_janus_cli() -> None:
-    result = asyncio.run(run_phonons(_NACL_CIF, "NaCl.cif"))
+def test_run_phonons_against_real_janus_core() -> None:
+    result = _run_with_worker(run_phonons(_NACL_CIF, "NaCl.cif"))
     assert result.temperatures
     assert result.heat_capacity and len(result.heat_capacity) == len(
         result.temperatures
@@ -572,10 +638,7 @@ def test_run_phonons_against_real_janus_cli() -> None:
     assert result.heat_capacity[0] == pytest.approx(0.0, abs=1e-6)
     assert result.heat_capacity[-1] > result.heat_capacity[0]
     assert result.band_svg and "<svg" in result.band_svg
-    # band_yaml is best-effort (render_band_yaml.py's own phonopy
-    # post-processing subprocess, see client.py's docstring) -- assert it
-    # actually succeeded here rather than silently accepting None, since a
-    # real run is exactly what should catch that step regressing. "nqpoint"
-    # is phonopy's own band.yaml top-level key (verified against a real
-    # render_band_yaml.py run), not something we're inventing here.
+    # The phonon visualizer reads phonopy band YAML with eigenvectors:
+    # "nqpoint" is its top-level key, "eigenvector" what `write_full` adds.
     assert result.band_yaml and "nqpoint" in result.band_yaml
+    assert "eigenvector" in result.band_yaml
