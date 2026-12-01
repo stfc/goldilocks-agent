@@ -306,6 +306,39 @@ def test_set_with_nothing_new_commits_nothing(tmp_path, monkeypatch) -> None:
     assert len(_drafts(events)) == 1
 
 
+def test_a_draft_from_another_core_vocabulary_counts_as_none(
+    tmp_path, monkeypatch
+) -> None:
+    """A draft saved under an older core (vocabulary 5, before 0.4.0
+    renumbered afm-<n>) isn't reviewed with its old overrides: the tools
+    treat it as no draft, as the embedded Workbench does, and opening the
+    structure again starts a new one."""
+    core = FakeCore()
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        row = await store.get_dft_draft(db, "t1")
+        revision = row.pop("revision")
+        stale = {
+            **row,
+            "vocabulary": "old",
+            "overrides": {"magnetic_ordering": "afm-3"},
+        }
+        await store.put_dft_draft(db, "t1", stale, revision)
+        with pytest.raises(ValueError, match="call dft_open_structure first"):
+            await call("dft_review")
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        return await store.get_dft_draft(db, "t1")
+
+    fresh = _chat(tmp_path, monkeypatch, core)(scenario)
+    assert fresh["vocabulary"] == _fixture("capabilities")["vocabulary_version"]
+    assert fresh["overrides"] == {}
+    assert all(
+        "magnetic_ordering" not in (body or {}).get("overrides", {})
+        for body in core.bodies("POST /explain")
+    )
+
+
 def test_review_needs_an_open_structure(tmp_path, monkeypatch) -> None:
     async def scenario(call, events, db):
         with pytest.raises(ValueError, match="call dft_open_structure first"):

@@ -127,12 +127,21 @@ async def _capabilities(ctx: ToolContext) -> dict:
 
 
 async def _load(ctx: ToolContext) -> tuple[int, DftDraft | None]:
-    """The chat's draft and its revision (0 and None before one exists)."""
+    """The chat's draft and its revision (0 and None before one exists). A
+    draft set under another core vocabulary counts as none, as the embedded
+    Workbench treats it: its overrides may mean something else now (core
+    0.4.0's vocabulary 6 renumbered afm-<n>). The revision stays, so the
+    next change replaces it."""
     row = await store.get_dft_draft(ctx.store, ctx.thread_id)
     if row is None:
         return 0, None
     revision = row.pop("revision")
-    return revision, DftDraft(**row)
+    draft = DftDraft(**row)
+    if draft.vocabulary is not None:
+        served = (await ctx.core.capabilities()).get("vocabulary_version")
+        if draft.vocabulary != served:
+            return revision, None
+    return revision, draft
 
 
 async def _commit(
@@ -481,8 +490,9 @@ TOOL_SCHEMA: list[dict] = [
             "name": "dft_magnetic_orderings",
             "description": (
                 "List the magnetic orderings goldilocks-core enumerates for "
-                "the open structure (ferromagnetic and antiferromagnetic "
-                "candidates), as DFT Workbench's Magnetic Orderings card "
+                "the open structure (ferromagnetic, plus antiferromagnetic "
+                "afm-<n> and ferrimagnetic fim-<n> candidates in up to twice "
+                "the primitive cell), as DFT Workbench's Magnetic Orderings card "
                 "shows them. Only for a spin-polarized calculation. Returns "
                 "each candidate's label, formula and atom count. The chat "
                 "doesn't rank them: to compare their energies, tell the user "

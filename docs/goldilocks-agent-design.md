@@ -33,7 +33,7 @@
 >   `~/.goldilocks/goldilocks.db`；provider 走 `litellm`。一张图两种 profile（17.11，#148 第 1 阶段）：网页版每轮最多 6 次工具调用、
 >   `recursion_limit` 20；本地版 30 次、80。#148 第 2 阶段（本地版的 agent 循环：`update_plan`、步骤卡片、能停下当前轮的 Stop）没做。
 > - **调 core**：独立子进程 `goldilocks serve http`，走 HTTP（14.3 的 2026-11-12 修订）。版本钉在 `core_pin.json`：
->   goldilocks-core **v0.3.3**，Workbench tarball `goldilocks-workbench-0.3.3.tgz`。core 永远不是 agent 的 Python 依赖
+>   goldilocks-core **v0.4.0**，Workbench tarball `goldilocks-workbench-0.4.0.tgz`。core 永远不是 agent 的 Python 依赖
 >   （ruff 的 banned-api 规则、`tests/test_core_pin.py`）。`pyproject.toml` 里的 `mcp` 依赖没有代码用到，Junwen 2026-11-17 定保留。
 > - **六张 Tool 卡**：
 >   - Find in Databases ✅；
@@ -1955,7 +1955,7 @@ mode，才保留用户已经在看的面板视图。
 
 > ⚠️ **现状（2026-11-06 注，2026-11-23 从 ecosystem 副本并入并更新）**：
 > ① 两个前端都在，但 **agent 的 DFT 表单不是自己写的**：它把 core 的 Workbench（core `web/`，npm 包 `goldilocks-workbench`）
-> 打成 tarball **vendor** 进来内嵌（`app/vendor/goldilocks-workbench-0.3.3.tgz`，sha256 记在 `core_pin.json`）。
+> 打成 tarball **vendor** 进来内嵌（`app/vendor/goldilocks-workbench-0.4.0.tgz`，sha256 记在 `core_pin.json`）。
 > 所以在 DFT 这块，"一个表单、一个对话"其实是**同一个表单出现在两个产品里**，这条跨仓库的接缝还在。
 > ② 下面那条可机械检查的不变量**大体成立，有一处例外**：聊天里的 review 卡片（`app/src/dftReview.ts`，#88，2026-11-09）
 > 有一张赝势库显示名的表 `PROVIDER_NAMES`（`pseudodojo` → "PseudoDojo"，`sssp` → "SSSP"）。泛函名和 smearing 名 grep 不到

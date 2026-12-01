@@ -109,9 +109,7 @@ def structure_request(structure: StructureInput) -> dict:
 def compute_request(draft: DftDraft, capabilities: dict) -> dict:
     """The `/explain` or `/run` body for a draft with a structure open. An
     override that is a setting goes only when the task reads it; facts
-    always go. `fetch_missing` is left to core's default: core 0.3.3 takes
-    it false, and its removal (goldilocks-core fork #299) then needs no
-    change here."""
+    always go."""
     if draft.structure is None:
         raise ValueError("compute_request needs a draft with a structure open")
     settings = {setting["key"]: setting for setting in capabilities.get("settings", [])}

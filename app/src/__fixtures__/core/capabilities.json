@@ -1,6 +1,6 @@
 {
-  "core_version": "0.3.0",
-  "vocabulary_version": "5",
+  "core_version": "0.4.0",
+  "vocabulary_version": "6",
   "codes": [
     {
       "id": "quantum_espresso",
@@ -33,7 +33,7 @@
     {
       "id": "dos",
       "name": "Density of states",
-      "description": "scf, then a denser nscf pass, then dos.x -- three steps sharing one prefix/outdir (v2 epic 9, #9). Unless set, the nscf step takes k_distance 0.10 and tetrahedra_opt occupations from aiida-quantumespresso's pdos.yaml protocol.",
+      "description": "scf, then a denser nscf pass, then dos.x -- three steps sharing one prefix/outdir. Unless set, the nscf step takes k_distance 0.10 and tetrahedra_opt occupations from aiida-quantumespresso's pdos.yaml protocol.",
       "codes": [
         "quantum_espresso"
       ],
@@ -61,7 +61,7 @@
     {
       "id": "relax",
       "name": "Ionic relaxation",
-      "description": "One pw.x run, calculation='relax': scf plus BFGS/damped/FIRE ionic-position optimization (v2 epic 10, #10).",
+      "description": "One pw.x run, calculation='relax': scf plus BFGS/damped/FIRE ionic-position optimization.",
       "codes": [
         "quantum_espresso"
       ],
@@ -73,7 +73,7 @@
     {
       "id": "vc-relax",
       "name": "Variable-cell relaxation",
-      "description": "One pw.x run, calculation='vc-relax': scf plus BFGS ionic and cell relaxation together (v2 epic 10, #10).",
+      "description": "One pw.x run, calculation='vc-relax': scf plus BFGS ionic and cell relaxation together.",
       "codes": [
         "quantum_espresso"
       ],
@@ -85,7 +85,7 @@
     {
       "id": "phonon",
       "name": "Phonon (no relaxation)",
-      "description": "scf, then ph.x on a q-point mesh (DFPT), q2r.x, and matdyn.x for the phonon DOS and for the dispersion along the band task's path -- five steps in one job sharing one prefix/outdir, with d3hess.x before ph.x under DFT-D3. The phonons are computed at the written geometry, so relax it first or use relax-phonon. Unless set, the q-mesh takes q_distance 0.3 from aiida-quantumespresso's ph protocol, and the scf k-mesh is raised against it; the dispersion takes k_path_distance 0.025 from its bands protocol.",
+      "description": "scf, then ph.x on a q-point mesh (DFPT), q2r.x, and matdyn.x for the phonon DOS and for the dispersion along the band task's path -- five steps in one job sharing one prefix/outdir, with d3hess.x before ph.x under DFT-D3. The phonons are computed at the written geometry, so relax it first or use relax-phonon. Unless set, the q-mesh takes q_distance 0.3 from aiida-quantumespresso's ph protocol, and the scf k-mesh, from QRF95's lower interval end, is raised against it; the dispersion takes k_path_distance 0.025 from its bands protocol.",
       "codes": [
         "quantum_espresso"
       ],
@@ -101,7 +101,7 @@
     {
       "id": "relax-phonon",
       "name": "Phonon (incl. relaxation)",
-      "description": "A fixed-cell relax, then ph.x on its save on a q-point mesh (DFPT), q2r.x, and matdyn.x for the phonon DOS and for the dispersion along the band task's path -- five steps in one job sharing one prefix/outdir, with d3hess.x before ph.x under DFT-D3. Unless set, the relaxation takes forc_conv_thr 1e-4 from aiida-quantumespresso's pw protocol, the q-mesh q_distance 0.3 from its ph protocol and the dispersion k_path_distance 0.025 from its bands protocol, and the relaxation's k-mesh is raised against the q-mesh.",
+      "description": "A fixed-cell relax, then ph.x on its save on a q-point mesh (DFPT), q2r.x, and matdyn.x for the phonon DOS and for the dispersion along the band task's path -- five steps in one job sharing one prefix/outdir, with d3hess.x before ph.x under DFT-D3. Unless set, the relaxation takes forc_conv_thr 1e-4 from aiida-quantumespresso's pw protocol, the q-mesh q_distance 0.3 from its ph protocol and the dispersion k_path_distance 0.025 from its bands protocol, and the relaxation's k-mesh, from QRF95's lower interval end, is raised against the q-mesh.",
       "codes": [
         "quantum_espresso"
       ],
@@ -117,7 +117,7 @@
     {
       "id": "vc-relax-phonon",
       "name": "Phonon (incl. vc-relaxation)",
-      "description": "A vc-relax, then ph.x on the relaxed cell's save on a q-point mesh (DFPT), q2r.x, and matdyn.x for the phonon DOS and for the dispersion along the band task's path -- five steps in one job sharing one prefix/outdir, with d3hess.x before ph.x under DFT-D3. Refused on a cell whose FFT grid, rebuilt by the vc-relax, ph.x can refuse; relax-phonon runs there. Unless set, the relaxation takes forc_conv_thr 1e-4 from aiida-quantumespresso's pw protocol, the q-mesh q_distance 0.3 from its ph protocol and the dispersion k_path_distance 0.025 from its bands protocol; the q-mesh, the relaxation's k-mesh, raised against it, and the path are built on the input cell.",
+      "description": "A vc-relax, then ph.x on the relaxed cell's save on a q-point mesh (DFPT), q2r.x, and matdyn.x for the phonon DOS and for the dispersion along the band task's path -- five steps in one job sharing one prefix/outdir, with d3hess.x before ph.x under DFT-D3. Refused on a cell whose FFT grid, rebuilt by the vc-relax, ph.x can refuse; relax-phonon runs there. Unless set, the relaxation takes forc_conv_thr 1e-4 from aiida-quantumespresso's pw protocol, the q-mesh q_distance 0.3 from its ph protocol and the dispersion k_path_distance 0.025 from its bands protocol; the q-mesh, the relaxation's k-mesh, from QRF95's lower interval end and raised against it, and the path are built on the input cell.",
       "codes": [
         "quantum_espresso"
       ],
@@ -538,7 +538,7 @@
         "human",
         "heuristic"
       ],
-      "description": "Opt in to an antiferromagnetic ordering instead of the ferromagnetic default ('fm' or unset), over the sites that carry a local d or f moment: 'afm' applies the first candidate the magnetic-orderings listing gives (the smallest cell, then the most symmetric), 'afm-<n>' the listed candidate of that label; records.magnetic names the criterion and the other candidates of that size. A slab, wire or boxed molecule gets only candidates that keep its vacuum vectors. Any value, 'fm' included, turns spin polarization on unless spin_polarized is false, which ignores it with a warning. 'afm' degrades to ferromagnetic with a warning if there is no candidate; an 'afm-<n>' that is not listed is refused."
+      "description": "Opt in to an antiferromagnetic or ferrimagnetic ordering instead of the ferromagnetic default ('fm' or unset), over the sites that carry a local d or f moment: 'afm' applies the first antiferromagnetic candidate the magnetic-orderings listing gives (the smallest cell, then the most symmetric), 'afm-<n>' or 'fim-<n>' the listed antiferromagnetic or ferrimagnetic candidate of that label; records.magnetic names the criterion and the other candidates of that kind and size. The candidates are those spinforge's default search gives in cells up to twice the primitive cell, at most 16 of each kind. A slab, wire or boxed molecule gets only candidates that keep its vacuum vectors. Any value, 'fm' included, turns spin polarization on unless spin_polarized is false, which ignores it with a warning. 'afm' degrades to ferromagnetic with a warning if there is no antiferromagnetic candidate; a label that is not listed is refused."
     },
     {
       "key": "moment_direction",
@@ -1238,7 +1238,7 @@
         "ml",
         "heuristic"
       ],
-      "description": "Target k-point spacing along each periodic axis; axes the point group mixes share the larger count, and a vacuum axis always gets one k-point. Heuristic default is 0.15 for metals or when metallicity is unknown, 0.30 for a confirmed non-metal."
+      "description": "Target k-point spacing along each periodic axis; axes the point group mixes share the larger count, and a vacuum axis always gets one k-point. Default: the QRF95 k-point model's median, or for the phonon tasks its lower interval end (q0.05, the denser mesh), which carries no coverage guarantee, since the published model records no calibration. Without that model, the heuristic default is 0.15 for metals or when metallicity is unknown, 0.30 for a confirmed non-metal."
     },
     {
       "key": "shift",
@@ -4153,6 +4153,12 @@
       "message": "antiferromagnetic ordering was requested but could not be produced; kept ferromagnetic order."
     },
     {
+      "code": "magnetic.ordering_candidates_capped",
+      "level": "warning",
+      "category": "magnetic",
+      "message": "only the first 16 antiferromagnetic and 16 ferrimagnetic candidates, smallest cells first, are listed; how many of each kind were left out is named."
+    },
+    {
       "code": "magnetic.afm_no_open_shell_sites",
       "level": "warning",
       "category": "magnetic",
@@ -4163,6 +4169,12 @@
       "level": "info",
       "category": "magnetic",
       "message": "an antiferromagnetic ordering (opposite starting moments on the sites with a local moment) was found and applied: the label, why it was picked and the other listed candidates of its size are named; the input is written for its cell, which can differ from the uploaded one."
+    },
+    {
+      "code": "magnetic.fim_ordering_applied",
+      "level": "info",
+      "category": "magnetic",
+      "message": "a ferrimagnetic ordering (opposite starting moments that no symmetry makes cancel) was requested by its label and applied: the other listed ferrimagnetic candidates of its size are named; the input is written for its cell, which can differ from the uploaded one."
     },
     {
       "code": "magnetic.magnetization_ignored_spin_polarized_false",

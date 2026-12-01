@@ -80,7 +80,6 @@ def explain() -> dict:
         "task": "scf_single_point",
         "hpc": None,
         "overrides": {},
-        "fetch_missing": False,
     }
     status, result = call("POST", "/explain", body)
     if status != 200:
