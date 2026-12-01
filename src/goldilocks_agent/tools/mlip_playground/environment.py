@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -92,7 +93,7 @@ async def install() -> None:
     )
 
 
-async def _install_and_record() -> None:
+async def _install_and_record(on_ready: Callable[[], None] | None) -> None:
     global _status, _failure
     try:
         await install()
@@ -102,14 +103,17 @@ async def _install_and_record() -> None:
         return
     _status = "ready"
     logger.info("MLIP Playground environment ready")
+    if on_ready is not None:
+        on_ready()
 
 
-def start_install() -> asyncio.Task:
+def start_install(on_ready: Callable[[], None] | None = None) -> asyncio.Task:
     """Marks the environment as installing, at once, and runs `install()` in
-    the background on the running event loop. A failure is logged and kept
-    for `check_ready()`. Returns the task."""
+    the background on the running event loop, then calls `on_ready` if it
+    succeeded (the server warms the first worker there). A failure is logged
+    and kept for `check_ready()`. Returns the task."""
     global _status, _failure, _install_task
     _status, _failure = "installing", None
     logger.info("Installing MLIP Playground's environment in the background")
-    _install_task = asyncio.create_task(_install_and_record())
+    _install_task = asyncio.create_task(_install_and_record(on_ready))
     return _install_task

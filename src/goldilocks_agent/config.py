@@ -109,6 +109,25 @@ def mlip_cli_path() -> Path:
     return Path(__file__).resolve().parents[2] / "mlip-cli"
 
 
+MLIP_DEVICES = ("cpu", "cuda")
+
+
+def read_mlip_device() -> str:
+    """Where MLIP Playground's janus-core worker runs MACE:
+    `GOLDILOCKS_AGENT_MLIP_DEVICE`, `cpu` (the default) or `cuda`. Raises
+    `ValueError` for any other value, so a typo stops the server at startup
+    instead of surfacing at the first calculation. No `mps`: MACE-MP runs in
+    float64, which Apple's MPS doesn't support."""
+    value = os.environ.get("GOLDILOCKS_AGENT_MLIP_DEVICE", "").strip().lower()
+    device = value or "cpu"
+    if device not in MLIP_DEVICES:
+        raise ValueError(
+            f"GOLDILOCKS_AGENT_MLIP_DEVICE must be one of {', '.join(MLIP_DEVICES)}, "
+            f"not {value!r}"
+        )
+    return device
+
+
 # `core_server.py` reads this to auto-start goldilocks-core's own HTTP
 # backend for the embedded DFT Workbench UI. Optional override for someone
 # actively developing goldilocks-core itself: if set, `core_server.py` runs

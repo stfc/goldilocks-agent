@@ -1,7 +1,8 @@
-"""MLIP Playground: run real local MLIP (MACE, via janus-core's own `janus`
-CLI) calculations -- singlepoint, geometry optimization, equation of state,
-NEB, phonons (design doc 12.4's "pre-research" pipeline, alongside Find in
-Databases; implementation plan Step 7).
+"""MLIP Playground: run real local MLIP (MACE, with janus-core in a
+pre-warmed worker process) calculations -- singlepoint, geometry
+optimization, equation of state, NEB, phonons (design doc 12.4's
+"pre-research" pipeline, alongside Find in Databases; implementation plan
+Step 7).
 
 This is the Tool's public surface -- callers (`server.py`, tests) import
 from here, not from `client`/`service`/`models` directly.
