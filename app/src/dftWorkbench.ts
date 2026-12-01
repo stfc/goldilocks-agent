@@ -1,9 +1,11 @@
 // Helpers for driving a chat's goldilocks-workbench `Workspace` in the
 // browser. The chat's DFT Workbench tools run on the agent server (#142);
 // dftDraftSync.ts keeps each chat's Workspace in step with its draft there,
-// and the panel opens a chat's structure file with `structureInputFor`.
+// and the panel opens a chat's structure file with `structureInputFor` --
+// the inline tab from its own picker, the full page from core's Structure
+// card (`workbenchStructureChoices`).
 
-import type { Workspace } from "goldilocks-workbench";
+import type { StructureChoices, Workspace } from "goldilocks-workbench";
 import type { ChatStructure } from "./utils/structureFiles";
 
 // Settles with `promise`, or rejects with the abort reason as soon as
@@ -49,6 +51,21 @@ export function structureInputFor(file: Pick<ChatStructure, "name" | "content" |
   return {
     structure_content: file.content,
     structure_name: file.name,
-    structure_format: file.ext === ".cif" ? "cif" : "poscar",
+    structure_format: file.ext === ".cif" ? ("cif" as const) : ("poscar" as const),
+  };
+}
+
+// The chat's structure files as the full page's Structure card lists them,
+// above Browse files (core#306, #158): the inline picker's list, opened as
+// that picker opens them.
+export function workbenchStructureChoices(
+  files: readonly Pick<ChatStructure, "name" | "content" | "ext">[],
+): StructureChoices {
+  return {
+    label: "From this chat",
+    items: files.map((file) => {
+      const input = structureInputFor(file);
+      return { name: input.structure_name, content: input.structure_content, format: input.structure_format };
+    }),
   };
 }

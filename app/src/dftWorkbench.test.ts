@@ -6,7 +6,13 @@ import { HttpCoreClient, createWorkspace } from "goldilocks-workbench";
 import { describe, expect, it } from "vitest";
 import capabilities from "./__fixtures__/core/capabilities.json";
 import structure from "./__fixtures__/core/structure.json";
-import { ensureWorkspaceStarted, structureInputFor, untilAborted, waitForWorkspaceIdle } from "./dftWorkbench";
+import {
+  ensureWorkspaceStarted,
+  structureInputFor,
+  untilAborted,
+  waitForWorkspaceIdle,
+  workbenchStructureChoices,
+} from "./dftWorkbench";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -29,6 +35,23 @@ describe("structureInputFor", () => {
       structure_format: "cif",
     });
     expect(structureInputFor({ name: "POSCAR", content: "x", ext: ".poscar" }).structure_format).toBe("poscar");
+  });
+});
+
+describe("workbenchStructureChoices", () => {
+  it("offers the chat's files in the full page's Structure card, opened as the inline picker opens them", () => {
+    const choices = workbenchStructureChoices([
+      { name: "mp-149.cif", content: structure.structure_content, ext: ".cif" },
+      { name: "POSCAR", content: "x", ext: ".poscar" },
+    ]);
+
+    expect(choices).toEqual({
+      label: "From this chat",
+      items: [
+        { name: "mp-149.cif", content: structure.structure_content, format: "cif" },
+        { name: "POSCAR", content: "x", format: "poscar" },
+      ],
+    });
   });
 });
 
