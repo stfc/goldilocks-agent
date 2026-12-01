@@ -121,7 +121,7 @@ def test_an_unreachable_core_is_a_network_error() -> None:
     assert failure.value.kind == "network_error"
 
 
-def test_run_archive_returns_the_zip_named_as_the_workbench_names_it() -> None:
+def test_run_archive_returns_the_zip_named_after_the_structure_and_task() -> None:
     sent: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -134,7 +134,7 @@ def test_run_archive_returns_the_zip_named_as_the_workbench_names_it() -> None:
     request = {"structure_name": "Fe 2O3.cif", "task": "scf_single_point"}
     archive = asyncio.run(api.run_archive(request))
     assert archive == Archive(
-        content=b"PK\x03\x04", filename="Fe_2O3.cif-scf_single_point.zip"
+        content=b"PK\x03\x04", filename="Fe_2O3-scf_single_point.zip"
     )
     assert sent == [{**request, "respond_with": "archive"}]
 
@@ -148,6 +148,16 @@ def test_a_run_that_doesnt_answer_with_a_zip_is_refused() -> None:
 
 def test_archive_filename_falls_back_without_a_usable_name() -> None:
     assert archive_filename("", "phonon") == "goldilocks-phonon.zip"
+
+
+def test_archive_filename_leaves_out_the_structure_files_extension() -> None:
+    assert archive_filename("JVASP-22694.cif", "relax-phonon") == (
+        "JVASP-22694-relax-phonon.zip"
+    )
+    assert (
+        archive_filename("POSCAR", "scf_single_point") == "POSCAR-scf_single_point.zip"
+    )
+    assert archive_filename("Fe_0.5.cif", "band") == "Fe_0.5-band.zip"
 
 
 def test_ranking_jobs_are_submitted_polled_and_cancelled() -> None:

@@ -333,7 +333,7 @@ def test_download_bundle_refuses_while_blocked_then_keeps_the_bundle(
         return await call("dft_download_bundle")
 
     result = _chat(tmp_path, monkeypatch, core)(scenario)
-    stem = Path(STRUCTURE["structure_name"]).name
+    stem = Path(STRUCTURE["structure_name"]).stem
     assert result["filename"] == f"{stem}-scf_single_point.zip"
     assert result["download_url"] == f"/api/chat/t1/dft/bundles/{result['filename']}"
     assert bundle_path("t1", result["filename"]).read_bytes() == b"PK\x03\x04"
