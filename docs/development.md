@@ -114,7 +114,7 @@ The embedded Workbench speaks one vocabulary version, the one in
 named, instead of loading DFT Workbench.
 
 mMACE, core's magnetism model, needs no setup: the assets install brings it.
-Core's [mMACE page](https://stfc.github.io/goldilocks-core/mmace-setup/) says
+Core's [mMACE page](https://stfc.github.io/goldilocks-core/mmace-setup/#check-that-it-is-used) says
 how to check that it is used. It is unrelated to MLIP Playground's MACE.
 
 ### Moving to a new goldilocks-core release

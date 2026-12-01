@@ -67,8 +67,10 @@ Then, for example:
 - "do a phonon calculation", "walltime 24 hours", "use cold smearing": the
   chat changes the setting, and the panel shows the change;
 - "what can I change?": it lists the settings and their options;
-- "which magnetic orderings are there?": it lists them. To rank them, use
-  Run mMACE in the card;
+- "which magnetic orderings are there?": it lists them, ferromagnetic,
+  antiferromagnetic (afm-<n>) and ferrimagnetic (fim-<n>)
+  ([how they are found](https://stfc.github.io/goldilocks-core/science/#magnetic-orderings)).
+  To rank them, use Run mMACE in the card;
 - "generate the input files": the bundle appears under **Files** in the
   message box.
 
