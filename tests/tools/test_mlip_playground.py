@@ -55,6 +55,7 @@ from goldilocks_agent.tools.mlip_playground.tool import (
     CONFIRMATION_LABELS as MLIP_CONFIRMATION_LABELS,
     TOOL_DISPATCH as MLIP_TOOL_DISPATCH,
     TOOL_SCHEMA as MLIP_TOOL_SCHEMA,
+    run_mlip_geometry_optimization,
     run_mlip_neb,
     run_mlip_singlepoint,
 )
@@ -238,6 +239,54 @@ def test_an_mlip_tool_reads_a_structure_get_structure_fetched(
 
     assert jobs[0]["init_structure"]["content"] == _NACL_CIF
     assert jobs[0]["final_structure"]["name"] == "mp-22862.cif"
+
+
+def test_a_relaxed_structure_becomes_a_chat_file_the_next_tool_opens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#160: a chat geometry optimisation keeps its relaxed structure in the
+    chat as geo-opt-<name>.cif. The model sees the name, never the CIF, and
+    the next tool (another MLIP run, or dft_open_structure) finds it by it."""
+    from goldilocks_agent.graph import _chat_file, _tool_message, _tool_result_event
+
+    jobs = _record_jobs(monkeypatch)
+
+    async def relaxed(job: dict, gpu_gib: float) -> dict:
+        jobs.append(job)
+        if job["calculation"] != "geomopt":
+            return {}
+        return {
+            "final_energy": -6.8,
+            "max_force": 0.01,
+            "optimised_structure": _NACL_CIF,
+        }
+
+    monkeypatch.setattr(workers, "run_job", relaxed)
+    attached = HumanMessage(content=f"Relax this.\n{_attached('NaCl.cif', _NACL_CIF)}")
+    call = {"name": "run_mlip_geometry_optimization", "args": {}, "id": "c1"}
+
+    result = asyncio.run(
+        run_mlip_geometry_optimization(_chat(attached), file_name="NaCl.cif")
+    )
+    stored = _tool_message(
+        {"messages": [attached]}, call, result.model_dump_for_llm(), _chat_file(result)
+    )
+
+    file = {"filename": "geo-opt-NaCl.cif", "content": _NACL_CIF}
+    assert json.loads(stored["content"])["optimised_file_name"] == "geo-opt-NaCl.cif"
+    assert _NACL_CIF not in stored["content"]
+    assert stored["artifact"] == {"file": file}
+    assert _tool_result_event(call, result)["file"] == file
+
+    chat = _chat(
+        attached,
+        AIMessage(content="", tool_calls=[call]),
+        ToolMessage(
+            content=stored["content"], tool_call_id="c1", artifact=stored["artifact"]
+        ),
+    )
+    asyncio.run(run_mlip_singlepoint(chat, file_name="geo-opt-NaCl.cif"))
+    assert jobs[-1]["structure"] == {"name": "geo-opt-NaCl.cif", "content": _NACL_CIF}
 
 
 def test_an_unknown_file_name_lists_the_chat_s_files(

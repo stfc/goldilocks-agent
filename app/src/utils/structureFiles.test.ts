@@ -56,6 +56,14 @@ describe("fetchedStructureMessage", () => {
   it("has nothing for a failed call", () => {
     expect(fetchedStructureMessage({ error: "unknown entry_id" })).toBeNull();
   });
+
+  it("keeps a relaxed structure a MACE run added under its file name, and nothing for a call that added none", () => {
+    // A tool_result's `file`, or a history tool message's (#160).
+    expect(fetchedStructureMessage({ filename: "geo-opt-Si.cif", content: SI_CIF })).toEqual({
+      role: "fetched-structure", name: "geo-opt-Si.cif", content: SI_CIF,
+    });
+    expect(fetchedStructureMessage(undefined)).toBeNull();
+  });
 });
 
 describe("structuresInTranscript", () => {

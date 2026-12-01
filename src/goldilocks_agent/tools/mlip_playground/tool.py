@@ -15,11 +15,14 @@ clicking it already is the user's action.
 
 `graph.py` sends the panel each call's arguments with its result and
 summary, so the panel shows the calculation, parameters and structure the
-chat ran.
+chat ran. A geometry optimisation's relaxed structure becomes a file in the
+chat (`GeomOptResult.chat_file`), so the next step can take it by name
+(#160).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 
 from goldilocks_agent.tools.chat_structures import find_structure
@@ -68,9 +71,18 @@ async def run_mlip_geometry_optimization(
     relax_mode: str = "ionic",
 ) -> GeomOptResult:
     found = find_structure(ctx.messages, file_name, "run_mlip_geometry_optimization")
-    return await run_geometry_optimization(
+    result = await run_geometry_optimization(
         found.content, found.name, fmax=fmax, steps=steps, relax_mode=relax_mode
     )
+    return result.model_copy(
+        update={"optimised_file_name": optimised_file_name(found.name)}
+    )
+
+
+def optimised_file_name(structure_name: str) -> str:
+    """The chat file a relaxed `structure_name` is kept as: the name the
+    panel's Import gives it too (`handleImportMlipStructure`)."""
+    return f"geo-opt-{re.sub(r'[.][^.]+$', '', structure_name)}.cif"
 
 
 async def run_mlip_equation_of_state(
@@ -151,9 +163,10 @@ TOOL_SCHEMA: list[dict] = [
                 "Run a MACE geometry optimization on a structure file in this "
                 "chat: atomic positions only (relax_mode 'ionic'), plus a "
                 "hydrostatic cell relaxation ('cell'), or plus the full cell "
-                "('full'). Returns the final energy, the largest remaining "
-                "force and the optimised structure as CIF. The user confirms "
-                "each run."
+                "('full'). Returns the final energy and the largest remaining "
+                "force, and keeps the relaxed structure in this chat as the "
+                "file named by optimised_file_name, which dft_open_structure "
+                "and the other MLIP tools can open. The user confirms each run."
             ),
             "parameters": {
                 "type": "object",

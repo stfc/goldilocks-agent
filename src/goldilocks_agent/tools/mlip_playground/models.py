@@ -58,8 +58,22 @@ class GeomOptResult(_LLMTrimmedModel):
     final_energy: float | None = None
     max_force: float | None = None
     optimised_structure: str | None = None
+    # The name the chat keeps the relaxed structure under (`chat_file`), set
+    # by the chat tool. The model sees the name, not the CIF.
+    optimised_file_name: str | None = None
 
     _LLM_EXCLUDE: ClassVar[set[str]] = {"optimised_structure"}
+
+    def chat_file(self) -> dict | None:
+        """The relaxed structure as a file the chat keeps, so the next tool
+        (`dft_open_structure`, another MLIP run) can open it by name (#160);
+        None when there's no structure or no name for it."""
+        if not (self.optimised_file_name and self.optimised_structure):
+            return None
+        return {
+            "filename": self.optimised_file_name,
+            "content": self.optimised_structure,
+        }
 
     def summary(self) -> str:
         if self.final_energy is None:

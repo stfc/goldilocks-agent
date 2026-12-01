@@ -458,11 +458,16 @@ async def download_dft_bundle(thread_id: str, filename: str) -> FileResponse:
 
 def _history_entry(message) -> dict:
     """`message` in OpenAI format, with the `display` text the user's chat
-    bubble showed when it was sent, if it had one."""
+    bubble showed when it was sent, if it had one, and the structure file a
+    tool call added to the chat (its artifact's `file`, #160), which the
+    browser lists among the chat's structures."""
     entry = convert_to_openai_messages(message)
     display = message.additional_kwargs.get("display")
     if display:
         entry["display"] = display
+    artifact = getattr(message, "artifact", None)
+    if isinstance(artifact, dict) and isinstance(artifact.get("file"), dict):
+        entry["file"] = artifact["file"]
     return entry
 
 

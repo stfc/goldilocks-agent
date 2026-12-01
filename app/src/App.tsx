@@ -184,6 +184,9 @@ function rehydrateMessages(rawMessages) {
   const messages = [];
   for (const m of rawMessages) {
     if (m.role === "tool") {
+      // A structure file the call added to the chat (#160).
+      const added = fetchedStructureMessage(m.file);
+      if (added) messages.push(added);
       const toolName = toolNameByCallId.get(m.tool_call_id);
       if (toolName === "dft_download_bundle" || REVIEW_TOOLS.has(toolName) || toolName === "get_structure") {
         try {
@@ -3663,6 +3666,16 @@ export default function App() {
                   },
                 };
               });
+            }
+            // A structure file the call added to the chat (a MACE geometry
+            // optimisation's relaxed structure, #160) joins its structure
+            // files, as a fetched one does, for the pickers and the next tool.
+            const added = fetchedStructureMessage(payload.file);
+            if (added) {
+              replaceSession(targetSessionId, (current) => ({
+                ...current,
+                messages: [...current.messages, added],
+              }));
             }
           } catch { /* malformed chunk -- skip */ }
           currentEventType = null;

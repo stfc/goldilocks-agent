@@ -699,6 +699,22 @@ def test_web_build_refuses_an_mlip_tool_call_it_never_offered(
     assert "Reviewed." in reply.text
 
 
+def test_the_history_carries_a_file_a_tool_call_added() -> None:
+    """A reloaded chat lists a MACE relaxation's structure among its files
+    (#160): the history's tool entry carries the artifact's file, which the
+    model never saw."""
+    from langchain_core.messages import ToolMessage
+
+    from goldilocks_agent.server import _history_entry
+
+    file = {"filename": "geo-opt-Si.cif", "content": "data_Si"}
+    relaxed = ToolMessage(content="{}", tool_call_id="c1", artifact={"file": file})
+    fetched = ToolMessage(content="{}", tool_call_id="c2")
+
+    assert _history_entry(relaxed)["file"] == file
+    assert "file" not in _history_entry(fetched)
+
+
 def test_mlip_endpoint_degrades_clearly_when_not_configured(
     tmp_path, monkeypatch
 ) -> None:
