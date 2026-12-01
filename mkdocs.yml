@@ -4,15 +4,10 @@ site_description: >-
 repo_url: https://github.com/stfc/goldilocks-agent
 repo_name: goldilocks-agent
 
-# `docs/` also holds the internal, dated design log (Chinese-language,
-# in-progress reasoning, not curated for an external reader) -- exclude it
-# from the built site rather than moving it, so every existing
-# `docs/goldilocks-agent-design.md`-style link (README, code comments,
-# issues) keeps resolving.
+# `docs/` also holds the internal design document (Chinese, a dated log of
+# decisions), which isn't for this site.
 exclude_docs: |
   goldilocks-agent-design.md
-  goldilocks-agent-implementation-plan.md
-  goldilocks-ecosystem-design.md
 
 theme:
   name: material
@@ -32,26 +27,19 @@ theme:
     - navigation.tracking
     - search.suggest
 
-# getting-started.md takes the install steps from README.md's
-# `local-install` section, so the README (also shown on the GHCR package
-# pages) and the docs site share one copy.
 markdown_extensions:
-  - pymdownx.snippets:
-      check_paths: true
-  # Code blocks inside list items, as in the README's install steps.
+  # Code blocks inside list items, as in Getting started's steps.
   - pymdownx.superfences
 
 validation:
   links:
-    # These docs deliberately cross-link to ../README.md (outside docs_dir)
-    # the same way goldilocks-core's own mkdocs.yml does -- not broken
-    # links, just outside what MkDocs' own sandbox can resolve without a
-    # plugin.
-    not_found: info
+    not_found: warn
+    anchors: warn
 
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - Configuration: configuration.md
   - Tools: tools.md
+  - Configuration: configuration.md
+  - Updating and troubleshooting: troubleshooting.md
   - Development: development.md
