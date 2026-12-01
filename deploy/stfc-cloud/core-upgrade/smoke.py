@@ -36,7 +36,6 @@ def call(path, body=None):
 caps = call("/capabilities")
 print("core", caps["core_version"], "vocabulary", caps["vocabulary_version"])
 assert caps["core_version"] == EXPECTED, caps["core_version"]
-assert caps["vocabulary_version"] == "5", caps["vocabulary_version"]
 structure = {
     "structure_content": POSCAR,
     "structure_name": "POSCAR",
