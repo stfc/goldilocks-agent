@@ -2,15 +2,20 @@
 name = "goldilocks-mlip-cli"
 version = "0.0.1"
 description = "Isolated environment for janus-core's `janus` CLI (MACE) -- keeps torch/mace/phonopy out of goldilocks-agent's own env. Not a package of its own code, just a dependency pin; see tools/mlip_playground/client.py for the one thing that calls into it."
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     # `[mace]` extra: MACE is the only architecture MLIP Playground wires up
     # so far (2026-09-15 scope decision, see mlip_playground/tool.py).
-    "janus-core[mace]",
+    # Pinned: client.py parses the files this janus-core version writes, so
+    # a bump is deliberate -- re-lock and run the real-janus tests
+    # (tests/tools/test_mlip_playground.py) against it.
+    "janus-core[mace]==0.9.9",
 ]
 
 [tool.uv]
 # This directory has no Python package of its own -- it exists purely so
-# `uv run --project mlip-cli janus ...` resolves `janus-core[mace]` into its
-# own `.venv`, isolated from goldilocks-agent's own dependencies.
+# `uv sync --project mlip-cli` resolves `janus-core[mace]` into its own
+# `.venv`, isolated from goldilocks-agent's own dependencies. The server
+# installs it at startup (tools/mlip_playground/environment.py), never
+# inside a request.
 package = false

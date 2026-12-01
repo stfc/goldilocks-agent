@@ -51,6 +51,11 @@ call here is a fresh `janus` subprocess, so every calculation now pays
 MACE's own model-load cost (confirmed multi-second), not just the first
 one per server lifetime. An accepted tradeoff of dropping the HTTP
 service, not an oversight.
+
+The environment itself (janus-core, torch, the MACE model) is installed at
+server startup by `environment.py`, never here: every call runs `janus`
+with `uv run --no-sync`, and refuses at once while that install runs or
+after it failed (#22).
 """
 
 from __future__ import annotations
@@ -68,6 +73,7 @@ from ase import Atoms
 from ase.io import read as ase_read, write as ase_write
 
 from goldilocks_agent.config import mlip_cli_path, read_mlip_enabled
+from goldilocks_agent.tools.mlip_playground import environment
 from goldilocks_agent.tools.mlip_playground.models import (
     EosResult,
     GeomOptResult,
@@ -79,6 +85,7 @@ from goldilocks_agent.tools.mlip_playground.models import (
 # Generous: a cold MACE-MP model load plus the calculation itself can take
 # well over the httpx-era default (mirrors that module's own reasoning,
 # just paid on every call now instead of only the first -- see docstring).
+# Covers the calculation only: nothing is installed inside a call.
 _TIMEOUT = 300.0
 
 
@@ -86,13 +93,19 @@ def _require_enabled() -> Path:
     if not read_mlip_enabled():
         raise RuntimeError(
             "MLIP not enabled -- set GOLDILOCKS_AGENT_MLIP_ENABLED=1 to "
-            "allow MLIP Playground to run local MACE calculations (first "
-            "call installs janus-core[mace] into ./mlip-cli, which "
-            "downloads several GB and can take minutes)."
+            "allow MLIP Playground to run local MACE calculations (the "
+            "server then installs janus-core[mace] into ./mlip-cli at "
+            "startup, which downloads several GB the first time)."
         )
     path = mlip_cli_path()
     if not path.is_dir():
         raise RuntimeError(f"mlip-cli directory missing: {path}")
+    environment.check_ready()
+    if not environment.janus_installed(path):
+        raise RuntimeError(
+            "janus-core isn't installed in ./mlip-cli: restart the server "
+            "with MLIP Playground enabled, or run `uv run poe install-mlip`."
+        )
     return path
 
 
@@ -105,6 +118,7 @@ async def _run_in_mlip_cli(executable: str, *args: str) -> None:
     proc = await asyncio.create_subprocess_exec(
         "uv",
         "run",
+        "--no-sync",
         "--project",
         str(cli_path),
         executable,
@@ -125,6 +139,14 @@ async def _run_in_mlip_cli(executable: str, *args: str) -> None:
 
 async def _run_janus(*args: str) -> None:
     await _run_in_mlip_cli("janus", *args)
+
+
+def _calculator_args(arch: str) -> list[str]:
+    """`--arch`, plus `--model` for mace_mp: the model `environment.install()`
+    downloaded, named rather than left to janus-core's default."""
+    if arch == "mace_mp":
+        return ["--arch", arch, "--model", environment.MACE_MP_MODEL]
+    return ["--arch", arch]
 
 
 def _write_structure(directory: Path, name: str, content: str) -> Path:
@@ -216,8 +238,7 @@ async def run_singlepoint(
         prefix = Path(tmp) / "result"
         await _run_janus(
             "singlepoint",
-            "--arch",
-            arch,
+            *_calculator_args(arch),
             "--struct",
             str(struct_path),
             "--file-prefix",
@@ -245,8 +266,7 @@ async def run_geometry_optimization(
         prefix = Path(tmp) / "result"
         args = [
             "geomopt",
-            "--arch",
-            arch,
+            *_calculator_args(arch),
             "--struct",
             str(struct_path),
             "--fmax",
@@ -302,8 +322,7 @@ async def run_equation_of_state(
         prefix = Path(tmp) / "result"
         await _run_janus(
             "eos",
-            "--arch",
-            arch,
+            *_calculator_args(arch),
             "--struct",
             str(struct_path),
             "--min-volume",
@@ -355,8 +374,7 @@ async def run_neb(
         prefix = Path(tmp) / "result"
         await _run_janus(
             "neb",
-            "--arch",
-            arch,
+            *_calculator_args(arch),
             "--init-struct",
             str(init_path),
             "--final-struct",
@@ -400,8 +418,7 @@ async def run_phonons(
         prefix = Path(tmp) / "result"
         await _run_janus(
             "phonons",
-            "--arch",
-            arch,
+            *_calculator_args(arch),
             "--struct",
             str(struct_path),
             "--supercell",

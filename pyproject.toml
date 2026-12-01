@@ -52,6 +52,10 @@ cmd = "uvicorn goldilocks_agent.server:app --host 127.0.0.1 --port 8080"
 help = "One-time download of the JARVIS DFT-3D dataset to ~/.cache/goldilocks (needed for Find in Databases' JARVIS results)"
 cmd = "python -c \"import asyncio; from goldilocks_agent.tools.structure_search.jarvis_cache import download_cache; asyncio.run(download_cache())\""
 
+[tool.poe.tasks.install-mlip]
+help = "Install MLIP Playground's janus-core environment (mlip-cli/, from its lockfile) and MACE model; the server does the same at startup when MLIP is enabled"
+cmd = "python -c \"import asyncio; from goldilocks_agent.tools.mlip_playground.environment import install; asyncio.run(install())\""
+
 [tool.poe.tasks.lint]
 help = "Check style, matching the CI gate"
 sequence = [

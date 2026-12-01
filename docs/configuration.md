@@ -54,7 +54,7 @@ file reaches it as `http://host.docker.internal:11434` (`OLLAMA_API_BASE`).
 |---|---|---|
 | `GOLDILOCKS_AGENT_CORE_AUTOSTART` | `1` | Turns on DFT Workbench: Goldilocks installs goldilocks-core from PyPI the first time it is needed and starts it. |
 | `UV_TORCH_BACKEND` | `cpu` | Installs goldilocks-core's PyTorch for the CPU, which is smaller and faster there than PyPI's default GPU build. |
-| `GOLDILOCKS_AGENT_MLIP_ENABLED` | `1` | Turns on MLIP Playground's calculations. The first one installs its MACE environment, a few GB. |
+| `GOLDILOCKS_AGENT_MLIP_ENABLED` | `1` | Turns on MLIP Playground's calculations. The server installs their MACE environment at startup, in the background: a few GB the first time. |
 
 The DFT parameters themselves always come from goldilocks-core, which has its
 own [documentation](https://github.com/stfc/goldilocks-core).

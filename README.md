@@ -335,9 +335,11 @@ need the first time you use them, once; after that they start straight away.
 3. **MLIP Playground.** Close DFT Workbench with the **×** at the top of the
     right-hand panel to get back to the Tools list, and click **MLIP
     Playground**. Your structure is already selected: leave **Singlepoint**
-    and click **Run calculation**. The first calculation installs MACE (about
-    6 GB, a few minutes); later ones take seconds. The energy appears under
-    **Results**.
+    and click **Run calculation**. The energy appears under **Results**.
+    Goldilocks installs MACE (about 6 GB) in the background the first time
+    it starts. Until that's done, a calculation says MLIP Playground is still
+    installing; try again a few minutes later. Calculations then take
+    seconds.
 
 If all three work, your Goldilocks is complete.
 [Tools](https://stfc.github.io/goldilocks-agent/tools/) describes everything

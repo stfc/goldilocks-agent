@@ -5,10 +5,10 @@ vendored-janus-api/HTTP to a direct `janus` CLI subprocess, see
 
 Model shape/trimming is tested directly (pure Python, no network or
 subprocess needed). Actually running a calculation needs `./mlip-cli`
-synced (first `janus` invocation pays `uv sync`'s own download cost,
-several GB for torch/mace) -- that's a per-developer setup step, not
-something CI or a fresh clone has, so the real run is `integration`-marked
-and skipped unless `GOLDILOCKS_AGENT_MLIP_ENABLED` is set (same pattern as
+installed (`uv run poe install-mlip`: several GB for torch/mace, plus the
+MACE model) -- that's a per-developer setup step, not something CI or a
+fresh clone has, so the real run is `integration`-marked and skipped unless
+`GOLDILOCKS_AGENT_MLIP_ENABLED` is set (same pattern as
 `requires_anthropic_key`/`requires_local_model` in test_graph.py).
 AGENTS.md's testing philosophy: verify real behavior when it's available,
 don't mock the CLI's own file-writing contract just to have *a* test for
@@ -35,6 +35,7 @@ from goldilocks_agent.tools.mlip_playground import (
     PhononsResult,
     SinglePointResult,
     client,
+    environment,
     run_equation_of_state,
     run_geometry_optimization,
     run_neb,
@@ -244,8 +245,9 @@ def test_result_summaries_degrade_gracefully_with_no_data() -> None:
 
 def _record_janus_inputs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Replaces every `./mlip-cli` subprocess with a no-op. Each `janus` call
-    appends its run directory (the `--file-prefix` parent) and, per
-    structure flag, the input path and the content it holds at call time."""
+    appends its arguments, its run directory (the `--file-prefix` parent)
+    and, per structure flag, the input path and the content it holds at call
+    time."""
     calls = []
 
     async def fake_run_in_mlip_cli(executable: str, *args: str) -> None:
@@ -258,7 +260,7 @@ def _record_janus_inputs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
                 path = Path(argv[argv.index(flag) + 1])
                 inputs[flag] = (path, path.read_text())
         run_dir = Path(argv[argv.index("--file-prefix") + 1]).parent
-        calls.append({"run_dir": run_dir, "inputs": inputs})
+        calls.append({"argv": argv, "run_dir": run_dir, "inputs": inputs})
 
     monkeypatch.setattr(client, "_run_in_mlip_cli", fake_run_in_mlip_cli)
     return calls
@@ -323,6 +325,182 @@ def test_neb_endpoints_with_the_same_name_stay_separate(
         run_dir / "final" / "POSCAR",
         _AL_VACANCY_FINAL_CIF,
     )
+
+
+@pytest.mark.parametrize(
+    "run",
+    [run_singlepoint, run_geometry_optimization, run_equation_of_state, run_phonons],
+)
+def test_mace_mp_runs_name_the_model_the_install_downloaded(
+    monkeypatch: pytest.MonkeyPatch, run
+) -> None:
+    """janus gets `--model` explicitly, so it never picks (and downloads,
+    inside a request) a model other than the one installed at startup."""
+    calls = _record_janus_inputs(monkeypatch)
+
+    asyncio.run(run(_NACL_CIF, "NaCl.cif"))
+
+    argv = calls[0]["argv"]
+    assert argv[argv.index("--arch") + 1] == "mace_mp"
+    assert argv[argv.index("--model") + 1] == environment.MACE_MP_MODEL
+
+
+def _fake_mlip_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, janus_installed: bool
+) -> list[list[str]]:
+    """Points the client at a stand-in `./mlip-cli` in `tmp_path`, enables
+    MLIP, and replaces subprocess creation with a recorder of each argv that
+    exits 0."""
+    cli_path = tmp_path / "mlip-cli"
+    (cli_path / ".venv" / "bin").mkdir(parents=True)
+    if janus_installed:
+        (cli_path / ".venv" / "bin" / "janus").touch()
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", "1")
+    monkeypatch.setattr(client, "mlip_cli_path", lambda: cli_path)
+    spawned: list[list[str]] = []
+
+    class _Done:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", b""
+
+    async def fake_exec(*args, **kwargs):
+        spawned.append(list(args))
+        return _Done()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    return spawned
+
+
+def test_janus_runs_without_syncing_its_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A calculation never installs anything: `uv run --no-sync`, so its
+    timeout covers the calculation alone (#22)."""
+    spawned = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=True)
+
+    asyncio.run(client._run_janus("singlepoint", "--struct", "x.cif"))
+
+    cli_path = str(tmp_path / "mlip-cli")
+    janus = ["uv", "run", "--no-sync", "--project", cli_path, "janus"]
+    assert spawned == [[*janus, "singlepoint", "--struct", "x.cif"]]
+
+
+@pytest.mark.parametrize(
+    ("status", "failure", "message"),
+    [
+        ("installing", None, "still installing"),
+        ("failed", "network unreachable", "install failed: network unreachable"),
+    ],
+)
+def test_calculations_refuse_during_or_after_a_failed_startup_install(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    status: str,
+    failure: str | None,
+    message: str,
+) -> None:
+    spawned = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=True)
+    monkeypatch.setattr(environment, "_status", status)
+    monkeypatch.setattr(environment, "_failure", failure)
+
+    with pytest.raises(RuntimeError, match=message):
+        asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
+    assert spawned == []
+
+
+def test_calculations_refuse_when_janus_isnt_installed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No startup install ran in this process and `./mlip-cli` has no janus:
+    say how to install it rather than letting `uv run --no-sync` fail."""
+    spawned = _fake_mlip_cli(monkeypatch, tmp_path, janus_installed=False)
+    monkeypatch.setattr(environment, "_status", "not_started")
+
+    with pytest.raises(RuntimeError, match="poe install-mlip"):
+        asyncio.run(run_singlepoint(_NACL_CIF, "NaCl.cif"))
+    assert spawned == []
+
+
+def _record_install_steps(
+    monkeypatch: pytest.MonkeyPatch, *, failing_step: int | None = None
+) -> list[list[str]]:
+    """Replaces subprocess creation in `environment` with a recorder of each
+    argv. Step `failing_step` (0-based) exits 1 with an error on stderr."""
+    steps: list[list[str]] = []
+
+    class _Step:
+        def __init__(self, failed: bool) -> None:
+            self.returncode = 1 if failed else 0
+            self._stderr = b"error: the lockfile needs to be updated" if failed else b""
+
+        async def communicate(self):
+            return b"", self._stderr
+
+    async def fake_exec(*args, **kwargs):
+        steps.append(list(args))
+        return _Step(failed=len(steps) - 1 == failing_step)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(environment, "_status", "not_started")
+    monkeypatch.setattr(environment, "_failure", None)
+    monkeypatch.setattr(environment, "_install_task", None)
+    return steps
+
+
+def test_install_syncs_the_lockfile_then_downloads_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps = _record_install_steps(monkeypatch)
+
+    async def install_in_background() -> None:
+        await environment.start_install()
+
+    asyncio.run(install_in_background())
+
+    cli_path = environment.mlip_cli_path()
+    assert steps == [
+        ["uv", "sync", "--locked", "--project", str(cli_path)],
+        [
+            *("uv", "run", "--no-sync", "--project", str(cli_path), "python"),
+            *(str(cli_path / "download_model.py"), environment.MACE_MP_MODEL),
+        ],
+    ]
+    environment.check_ready()
+
+
+def test_a_failed_startup_install_is_kept_for_calculations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sync that fails (here, a lockfile out of date with pyproject.toml)
+    stops the install before the model download, and every later
+    calculation names the reason."""
+    steps = _record_install_steps(monkeypatch, failing_step=0)
+
+    async def install_in_background() -> None:
+        await environment.start_install()
+
+    asyncio.run(install_in_background())
+
+    assert len(steps) == 1
+    with pytest.raises(RuntimeError, match="lockfile needs to be updated"):
+        environment.check_ready()
+
+
+def test_the_committed_lockfile_matches_the_janus_core_pin() -> None:
+    """`uv sync --locked` refuses a lockfile that doesn't match
+    pyproject.toml, which would fail every startup install."""
+    cli_path = environment.mlip_cli_path()
+    pin = next(
+        line
+        for line in (cli_path / "pyproject.toml").read_text().splitlines()
+        if '"janus-core[mace]==' in line
+    )
+    version = pin.split("==")[1].strip('",')
+    lock = (cli_path / "uv.lock").read_text()
+
+    assert f'name = "janus-core"\nversion = "{version}"' in lock
 
 
 @pytest.mark.integration
