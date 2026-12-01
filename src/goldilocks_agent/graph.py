@@ -1,8 +1,8 @@
 """LangGraph graph: ``llm`` node, ``tool`` node, plus an interrupt inside
 ``tool`` for confirmation-gated calls (design doc 17.3/17.4/17.10).
 
-Step 3 in docs/goldilocks-agent-implementation-plan.md called for an
-``llm`` node, a ``tool`` node, and an ``interrupt`` edge. MLIP Playground
+The first plan called for an ``llm`` node, a ``tool`` node, and an
+``interrupt`` edge. MLIP Playground
 (2026-09-15) is the first Tool that needs one -- every tool name in
 `goldilocks_agent.tools.CONFIRMATION_REQUIRED_TOOLS` pauses via
 `langgraph.types.interrupt()` inside `call_tool` before it runs, every

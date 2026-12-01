@@ -1,9 +1,10 @@
 # goldilocks-agent
 
-LLM orchestration, scientific workflow, and AiiDA execution layer sitting on
-top of `goldilocks-core`. **Design-only right now** — see
-`docs/goldilocks-agent-design.md` (status line at the top of that file is
-authoritative on what exists vs. what's designed but unbuilt).
+The chat assistant and Tools panel on top of `goldilocks-core`: a LangGraph
+agent with an HTTP/SSE server (`src/goldilocks_agent/`) and a React frontend
+(`app/`). `docs/development.md` has the layout, settings and tests;
+`docs/goldilocks-agent-design.md` has the design decisions and a dated log of
+what was built.
 
 ## Commands
 
@@ -11,15 +12,23 @@ authoritative on what exists vs. what's designed but unbuilt).
 uv sync --group dev
 uv run poe check        # ruff check + format gate + pytest
 uv run poe web-check    # frontend: lint + typecheck + test + build
-uv run pre-commit run --all-files
+uv run mkdocs build --strict   # the docs site
 ```
 
 Frontend lives in `app/` (Node/Vite/React, not `uv`) — `cd app && npm install`.
-⚠️ Not called `web/`: `goldilocks-core/web/` is still a different product
-(a form-only tool, no LLM) with its own repo/Docker image, even though
-`app/` now embeds its published Workbench UI as an npm dependency behind
-the DFT Workbench Tool's inline panel and full-page detail view alike (a
-grid full-page, one card at a time as tabs inline) — see design doc §13.
+⚠️ Not called `web/`: `goldilocks-core/web/` is a different product, core's
+own Workbench, which `app/` embeds as the `goldilocks-workbench` npm package
+in DFT Workbench (cards side by side full-page, tabs in the side panel).
+
+## Docs
+
+- User docs are the docs site (`docs/`, `mkdocs.yml`); `README.md` is short and
+  uses absolute links only (GHCR renders it).
+- Each fact lives on one page; other pages link to it. A change that alters
+  what a user, developer or operator does updates that page in the same PR.
+- `deploy/stfc-cloud/README.md` holds operator steps; measurements and history
+  go to `deploy/stfc-cloud/RECORDS.md`.
+- `tests/test_docs.py` checks links, settings and `poe` tasks the docs name.
 
 ## Code style
 

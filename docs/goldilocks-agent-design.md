@@ -17,12 +17,12 @@
 > - agent 调 core 走 HTTP，不走 MCP（14.3）；
 > - 限流按 IP，不按会话 token（10.3，2026-11-23 定）；
 > - 官方 Qwen 的 `model_identity_pinned` 记 `false`（11.5、16.5，2026-11-23 定）。
-> **与其他文档的关系**：生态文档 [`goldilocks-ecosystem-design.md`](goldilocks-ecosystem-design.md)
+> **与其他文档的关系**：生态文档 `goldilocks-ecosystem-design.md`
 > 定义四个包之间的事；这份定义 **agent 包自己**。
 > core 侧的四档解析机制在 `goldilocks-core-design.md` 第二节，
 > **这里不重复，只写 agent 要怎么配合它**。
 > 这两份由 ecosystem 维护，在 `0-goldilocks-ecosystem/1-docs/v2/` 下；core 那份不在这个仓库里，
-> 本仓库的 `goldilocks-ecosystem-design.md` 是 2026-09-28 之后没再更新的副本（2026-11-23 注）。
+> 本仓库原来那份 `goldilocks-ecosystem-design.md` 是 2026-09-28 之后没再更新的副本，2026-12-01 和同样过时的 `goldilocks-agent-implementation-plan.md` 一起删掉了（#181，Junwen 定）。
 > **结构**：**零～七是科学职责**（这个包干什么、怎么和 core 配合）；
 > **八～十六是交付层**（本地应用怎么落地）。
 > ⚠️ 照 core 文档的先例——`六、交付层` 也是写在 core 自己那份里的，**不另立一篇**。

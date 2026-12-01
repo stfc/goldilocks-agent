@@ -4869,8 +4869,7 @@ export default function App() {
     }
 
     // Tools with an entry in the picker but no dedicated panel built yet
-    // (aiida — 2026-09-15: added as a future-required tool, see
-    // docs/goldilocks-agent-implementation-plan.md §五).
+    // (aiida -- 2026-09-15: added as a future-required tool, #84).
     return (
       <div className="workspace-content">
         <div className="workspace-tool-header" style={{ "--tool-color": activeTool.color } as CSSPropertiesWithVars}>

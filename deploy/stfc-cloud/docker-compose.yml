@@ -55,7 +55,7 @@ services:
       # 0.3.2 (design doc §19.8), so no GOLDILOCKS_CORE_PATH.
       GOLDILOCKS_AGENT_CORE_AUTOSTART: "1"
       # mMACE (is_magnetic and ordering ranking) on the VM's GPU, next to
-      # Ollama (README.md "mMACE on the GPU"). UV_TORCH_BACKEND picks the
+      # Ollama (README.md "The GPU"). UV_TORCH_BACKEND picks the
       # torch build `uvx` installs for core: cu129, CUDA 12, because
       # sphericart-torch's CUDA extension is built for CUDA 12 and needs
       # libnvrtc.so.12. With cu130 (CUDA 13) mMACE failed to load on the GPU
@@ -114,7 +114,7 @@ services:
       # (2026-11-09: parallel slots instead of switching to vLLM, #68). Each
       # slot gets 65536 tokens of context, so the KV cache stays the size of
       # the single 262144-token slot it replaces (~16 GB); the longest
-      # production prompt so far is 19.9k tokens. See README.md "Concurrency".
+      # production prompt so far is 19.9k tokens. See README.md "Ollama".
       OLLAMA_NUM_PARALLEL: "4"
       OLLAMA_CONTEXT_LENGTH: "65536"
     deploy:
@@ -150,7 +150,7 @@ services:
   # production. Behind the `vllm` profile, so a plain `docker compose up -d`
   # never starts it. The agent doesn't use it until the cutover (phase 5:
   # GOLDILOCKS_AGENT_MODEL=hosted_vllm/qwen3.8-27b, VLLM_API_BASE). See
-  # README.md "vLLM side by side".
+  # RECORDS.md "vLLM trial (parked)".
   vllm:
     image: vllm/vllm-openai:v0.32.0
     profiles: ["vllm"]

@@ -4,8 +4,8 @@ The staging agent is set up like the STFC VM's:
 - the shared-deployment frontend (`npm run build:stfc-cloud`);
 - GOLDILOCKS_AGENT_SHARED_DEPLOYMENT=1;
 - the chat model pinned to local Ollama's qwen3.8;
-- goldilocks-core auto-started from PyPI at core_pin.json's version (the VM
-  runs the same release from a checkout).
+- goldilocks-core auto-started from PyPI at core_pin.json's version, as on
+  the VM (GOLDILOCKS_CORE_PATH runs a checkout instead).
 
 HOME is a fresh temporary directory, so no API keys or saved preferences
 leak in, and test chats don't land in your own ~/.goldilocks. uv's cache and

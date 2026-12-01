@@ -1,6 +1,6 @@
 # Runs inside a throwaway container from the live agent image, with the GPU,
-# the host network and the goldilocks_home volume (README.md "MLIP on the
-# GPU"). Writes JSON lines to /measure/out; the host's gpu_sampler.sh records
+# the host network and the goldilocks_home volume (RECORDS.md "MLIP
+# Playground's GPU budget"). Writes JSON lines to /measure/out; the host's gpu_sampler.sh records
 # the GPU memory, and summarize.py puts the two together.
 set -eu
 M=/measure

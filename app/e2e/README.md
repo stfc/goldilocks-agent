@@ -20,7 +20,7 @@ terminal), run the tests directly:
 2. **Starts the agent** on port 8096 with:
    - `GOLDILOCKS_AGENT_SHARED_DEPLOYMENT=1`;
    - the chat model pinned to local Ollama's qwen3.8 (`E2E_MODEL` overrides it);
-   - goldilocks-core auto-started from PyPI at `core_pin.json`'s version, on port 8000. The VM runs the same release from a checkout.
+   - goldilocks-core auto-started from PyPI at `core_pin.json`'s version, on port 8000, as on the VM. `GOLDILOCKS_CORE_PATH` runs a checkout instead, to test a core that isn't released yet.
 3. **Runs these tests** against it, then stops the agent and its core.
 
 HOME is a temporary directory, so:
