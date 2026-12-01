@@ -66,9 +66,16 @@ class Archive:
     filename: str
 
 
+# A structure file's own extension, left out of its bundle's name.
+_STRUCTURE_SUFFIX = re.compile(r"\.(cif|mcif|poscar|vasp|xyz|extxyz|xsf|cube)$", re.I)
+
+
 def archive_filename(structure_name: str, task: str) -> str:
-    """`<structure>-<task>.zip`, as the Workbench names a bundle."""
-    safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", structure_name)
+    """`<structure>-<task>.zip`, the structure named without its file
+    extension: `JVASP-22694.cif` and `relax-phonon` give
+    `JVASP-22694-relax-phonon.zip`."""
+    stem = _STRUCTURE_SUFFIX.sub("", structure_name)
+    safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", stem)
     return f"{safe}-{task}.zip" if safe else f"goldilocks-{task}.zip"
 
 
