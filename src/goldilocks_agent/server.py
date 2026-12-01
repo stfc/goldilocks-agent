@@ -42,6 +42,7 @@ from goldilocks_agent.config import (
     configured_providers,
     read_chat_retention,
     read_experience_level,
+    read_mlip_enabled,
     read_shared_deployment_enabled,
     write_credential,
     write_experience_level,
@@ -56,6 +57,7 @@ from goldilocks_agent.tools import (
 )
 from goldilocks_agent.tools.context import AgentServices
 from goldilocks_agent.tools.dft_workbench import bundles
+from goldilocks_agent.tools.mlip_playground import environment as mlip_environment
 from goldilocks_agent.tools.structure_search import jarvis_cache
 
 logger = logging.getLogger(__name__)
@@ -80,6 +82,12 @@ async def lifespan(app: FastAPI):
         task = asyncio.create_task(jarvis_cache.download_cache())
         _background_tasks.add(task)
         task.add_done_callback(_background_tasks.discard)
+    if read_mlip_enabled() and current_profile().offers(*MLIP_PLAYGROUND_TOOLS):
+        # MLIP Playground's janus-core environment and MACE model: installed
+        # here, in the background, so no calculation request installs
+        # several GB under its own timeout (#22). Chat and the other Tools
+        # work meanwhile; MLIP calculations say they're still installing.
+        mlip_environment.start_install()
     async with open_checkpointer() as checkpointer, store.open_store() as db:
         app.state.graph = build_graph(checkpointer)
         app.state.store = db

@@ -120,8 +120,16 @@ The website's own upgrade steps are in
 ### MLIP Playground
 
 Off by default when running from source:
-`export GOLDILOCKS_AGENT_MLIP_ENABLED=1`. The first calculation runs a
-multi-GB `uv sync` in `mlip-cli/`.
+`export GOLDILOCKS_AGENT_MLIP_ENABLED=1`. The server then installs
+`mlip-cli/` from its lockfile (`uv sync --locked`, several GB the first time)
+and the MACE model in the background at startup; until that's done,
+calculations refuse with "still installing". `uv run poe install-mlip` does
+the same by hand, and the real-janus tests
+(`tests/tools/test_mlip_playground.py`, `-m integration`) need it.
+
+`mlip-cli/pyproject.toml` pins janus-core, because `client.py` parses the
+files that version writes. To bump it: change the pin, `uv lock --project
+mlip-cli`, `uv run poe install-mlip`, then run the real-janus tests.
 
 ### Local-only and coming-soon Tools
 

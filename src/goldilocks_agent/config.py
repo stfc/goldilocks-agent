@@ -92,11 +92,11 @@ def write_experience_level(level: str) -> None:
 # checkout to point at the way there is for goldilocks-core), so unlike
 # `read_core_path()` this has no path to read. What's still opt-in is
 # *whether* it's allowed to run at all: every fresh checkout/test run
-# should not silently trigger `uv run --project mlip-cli janus ...`, since
-# the first call there pays `uv sync`'s download cost (torch/mace, several
-# GB) on top of MACE's own multi-second model load -- same "off unless
-# configured" reasoning `read_janus_api_path()` used to document, just
-# keyed on a bool now that there's no path left to gate on.
+# should not silently install torch/mace (several GB), which the server
+# does at startup once this is on (tools/mlip_playground/environment.py,
+# #22) -- same "off unless configured" reasoning `read_janus_api_path()`
+# used to document, just keyed on a bool now that there's no path left to
+# gate on.
 def read_mlip_enabled() -> bool:
     env_value = os.environ.get("GOLDILOCKS_AGENT_MLIP_ENABLED")
     if env_value is not None:

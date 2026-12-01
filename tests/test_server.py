@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from goldilocks_agent.core_api import CoreApi
@@ -52,6 +53,11 @@ def _make_client(tmp_path, monkeypatch):
             transport=httpx.MockTransport(_recorded_core),
             ensure_running=lambda: {"status": "ready"},
         ),
+    )
+    # No test installs the real MLIP Playground environment at startup.
+    monkeypatch.setattr(
+        "goldilocks_agent.tools.mlip_playground.environment.start_install",
+        lambda: None,
     )
     from goldilocks_agent.server import app
 
@@ -568,6 +574,28 @@ def test_conversation_search_404s_in_the_shared_deployment(
     with _make_client(tmp_path, monkeypatch) as client:
         response = client.get("/api/conversations/search", params={"q": "x"})
         assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("shared", "mlip_enabled", "installs"),
+    [("0", "1", True), ("0", "0", False), ("1", "1", False)],
+)
+def test_server_installs_mlip_at_startup_only_where_it_runs(
+    tmp_path, monkeypatch, shared: str, mlip_enabled: str, installs: bool
+) -> None:
+    """#22: MLIP Playground's environment is installed when the server
+    starts, not inside the first calculation -- and only where MLIP runs:
+    enabled, and offered by this deployment's profile."""
+    monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", shared)
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MLIP_ENABLED", mlip_enabled)
+    client = _make_client(tmp_path, monkeypatch)
+    started = []
+    monkeypatch.setattr(
+        "goldilocks_agent.tools.mlip_playground.environment.start_install",
+        lambda: started.append(True),
+    )
+    with client:
+        assert started == ([True] if installs else [])
 
 
 def test_mlip_routes_404_in_the_shared_deployment(tmp_path, monkeypatch) -> None:

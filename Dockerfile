@@ -96,8 +96,9 @@ COPY --from=frontend-build /app/app/dist ./app/dist
 # Pre-create the mount point for the mlip_cli_venv volume (compose service
 # `agent`) with the right ownership before it exists -- Docker seeds a fresh
 # named volume from whatever's already at that path in the image, so an
-# empty dir owned by `goldilocks` here means the later lazy `uv sync` writes
-# (janus-core[mace] for MLIP Playground) aren't blocked by a root-owned
+# empty dir owned by `goldilocks` here means the server's startup `uv sync`
+# (janus-core[mace] for MLIP Playground, from mlip-cli/uv.lock;
+# tools/mlip_playground/environment.py) isn't blocked by a root-owned
 # auto-created mount point.
 RUN useradd --create-home --home-dir /home/goldilocks goldilocks \
     && mkdir -p /app/mlip-cli/.venv \
