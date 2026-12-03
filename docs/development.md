@@ -67,10 +67,10 @@ Environment variables Goldilocks reads. Each one is optional.
 | Setting | What it does |
 |---|---|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENCODE_GO_API_KEY`, `MP_API_KEY` | API keys. They win over keys saved in Settings. |
-| `OPENCODE_GO_API_BASE` | Where the OpenCode Go models are sent. Default `https://opencode.ai/zen/go/v1`. |
+| `OPENCODE_GO_API_BASE` | Where the OpenCode Go models are sent. Default `https://opencode.ai/inference/go/v1`. |
 | `OLLAMA_API_BASE` | Where Ollama runs. |
 | `GOLDILOCKS_AGENT_MODEL` | One [litellm model](https://docs.litellm.ai/docs/providers) for every chat, whatever the menu says. Its API key must come from the environment; keys saved in Settings are only used for the menu's models. |
-| `VLLM_API_BASE` | Where vLLM runs, for a `hosted_vllm/...` model. |
+| `VLLM_API_BASE` | Where vLLM runs, for a `hosted_vllm/...` model. A base URL on opencode.ai also gets the `User-Agent` and `x-opencode-session` headers that OpenCode Go asks for. |
 | `GOLDILOCKS_AGENT_CORE_AUTOSTART` | `1`: install goldilocks-core from PyPI at the pinned version on first use, and start it. |
 | `GOLDILOCKS_CORE_PATH` | A goldilocks-core checkout to run instead of PyPI's. |
 | `GOLDILOCKS_AGENT_MLIP_ENABLED` | `1`: turn on MLIP Playground, and install its environment at startup. |

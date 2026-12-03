@@ -46,7 +46,9 @@ import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version as package_version
 from typing import Any
+from urllib.parse import urlparse
 
 import litellm
 from langchain_core.messages import (
@@ -85,6 +87,8 @@ from goldilocks_agent.tools.context import AgentServices, ToolContext
 # model_identity_pinned must be recorded false wherever this gets logged.
 LOCAL_MODEL = "ollama_chat/qwen3.8:latest"
 
+OPENCODE_GO_API_BASE = "https://opencode.ai/inference/go/v1"
+
 # Frontend model-selector id -> (credential provider, litellm model string).
 # `app/src/App.jsx`'s `MODEL_GROUPS` is the source of these ids.
 # ⚠️ "anthropic" and "google" have been verified against a real API call
@@ -93,8 +97,6 @@ LOCAL_MODEL = "ollama_chat/qwen3.8:latest"
 # the replacement, which is what's recorded below). "openai" is still an
 # unverified best-effort guess -- expect to correct it the first time
 # someone actually tests an OpenAI key.
-OPENCODE_GO_API_BASE = "https://opencode.ai/zen/go/v1"
-
 CLOUD_MODELS = {
     "anthropic-claude": ("anthropic", "anthropic/claude-sonnet-5"),
     "openai-gpt": ("openai", "openai/gpt-4o"),
@@ -103,6 +105,25 @@ CLOUD_MODELS = {
     "opencode-go-qwen": ("opencode_go", "hosted_vllm/qwen4-max"),
     "opencode-go-kimi": ("opencode_go", "hosted_vllm/kimi-k3.1-pro"),
 }
+
+
+def _is_opencode_host(api_base: str) -> bool:
+    host = urlparse(api_base).hostname or ""
+    return host == "opencode.ai" or host.endswith(".opencode.ai")
+
+
+def _opencode_request_headers(thread_id: str) -> dict[str, str]:
+    """OpenCode Go asks clients to identify themselves with their own
+    user agent and to send a stable per-conversation session id, so it can
+    route a conversation efficiently (its docs: "Where can I use it?")."""
+    try:
+        version = package_version("goldilocks-agent")
+    except PackageNotFoundError:
+        version = "0"
+    return {
+        "x-opencode-session": thread_id,
+        "User-Agent": f"goldilocks-agent/{version}",
+    }
 
 
 # qwen3.8's non-thinking sampling, from its model card. Ollama's built-in
@@ -133,7 +154,9 @@ def _self_hosted_options(model: str) -> dict:
     return options
 
 
-def resolve_model(model_id: str | None = None) -> tuple[str, dict]:
+def resolve_model(
+    model_id: str | None = None, thread_id: str | None = None
+) -> tuple[str, dict]:
     """Pick the conversation engine model and any extra litellm kwargs (e.g. api_key).
 
     `GOLDILOCKS_AGENT_MODEL` env var wins over everything (dev/test escape hatch,
@@ -144,6 +167,11 @@ def resolve_model(model_id: str | None = None) -> tuple[str, dict]:
     An OpenCode Go model goes to the `OPENCODE_GO_API_BASE` environment
     variable's address, else to OpenCode's own, with the key saved under
     `opencode_go`.
+
+    A request to an endpoint on opencode.ai (an OpenCode Go model, or a
+    `hosted_vllm/` override whose `VLLM_API_BASE` is there) also carries
+    `x-opencode-session` (the `thread_id`, when given) and a goldilocks-agent
+    `User-Agent`; no other host gets them.
     """
     override = os.environ.get("GOLDILOCKS_AGENT_MODEL")
     if override:
@@ -155,6 +183,8 @@ def resolve_model(model_id: str | None = None) -> tuple[str, dict]:
             api_base = os.environ.get("VLLM_API_BASE")
             if api_base:
                 extra["api_base"] = api_base
+                if thread_id and _is_opencode_host(api_base):
+                    extra["extra_headers"] = _opencode_request_headers(thread_id)
         if override.startswith(("ollama_chat/", "hosted_vllm/")):
             extra |= _self_hosted_options(override)
         return override, extra
@@ -162,9 +192,10 @@ def resolve_model(model_id: str | None = None) -> tuple[str, dict]:
         provider, litellm_model = CLOUD_MODELS[model_id]
         extra = {}
         if provider == "opencode_go":
-            extra["api_base"] = (
-                os.environ.get("OPENCODE_GO_API_BASE") or OPENCODE_GO_API_BASE
-            )
+            api_base = os.environ.get("OPENCODE_GO_API_BASE") or OPENCODE_GO_API_BASE
+            extra["api_base"] = api_base
+            if thread_id and _is_opencode_host(api_base):
+                extra["extra_headers"] = _opencode_request_headers(thread_id)
         api_key = get_api_key(provider)
         if api_key:
             extra["api_key"] = api_key
@@ -368,7 +399,7 @@ async def call_llm(state: MessagesState, config: RunnableConfig) -> dict:
         *messages,
     ]
     model_id = configurable.get("model_id")
-    model, extra = resolve_model(model_id)
+    model, extra = resolve_model(model_id, thread_id=configurable.get("thread_id"))
     writer = get_stream_writer()
     content = ""
     tool_calls_acc: list[dict[str, Any]] = []

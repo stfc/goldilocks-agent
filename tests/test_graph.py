@@ -647,6 +647,74 @@ def test_cloud_models_keep_their_own_reasoning_defaults(monkeypatch) -> None:
     assert extra == {"api_key": "k"}
 
 
+@pytest.mark.parametrize(
+    "api_base",
+    [
+        "https://opencode.ai/inference/go/v1",
+        "https://opencode.ai/zen/go/v1",
+        "https://opencode.ai/inference/go/openai/v1",
+        "https://go.opencode.ai/v1",
+    ],
+)
+def test_resolve_model_opencode_endpoint_sends_session_and_user_agent(
+    monkeypatch, api_base
+) -> None:
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MODEL", "hosted_vllm/glm-5.3")
+    monkeypatch.setenv("VLLM_API_BASE", api_base)
+    model, extra = resolve_model("anthropic-claude", thread_id="thread-42")
+    assert model == "hosted_vllm/glm-5.3"
+    assert extra["api_base"] == api_base
+    headers = extra["extra_headers"]
+    assert headers["x-opencode-session"] == "thread-42"
+    assert headers["User-Agent"].startswith("goldilocks-agent/")
+
+
+@pytest.mark.parametrize(
+    "api_base",
+    [
+        "https://evil-opencode.ai/v1",
+        "https://opencode.ai.evil.example/v1",
+        "https://example.com/opencode.ai/v1",
+        "http://vllm:8000/v1",
+    ],
+)
+def test_resolve_model_other_hosts_get_no_opencode_headers(
+    monkeypatch, api_base
+) -> None:
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MODEL", "hosted_vllm/glm-5.3")
+    monkeypatch.setenv("VLLM_API_BASE", api_base)
+    _, extra = resolve_model(thread_id="thread-42")
+    assert "extra_headers" not in extra
+
+
+def test_resolve_model_opencode_headers_need_a_thread_id(monkeypatch) -> None:
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MODEL", "hosted_vllm/glm-5.3")
+    monkeypatch.setenv("VLLM_API_BASE", "https://opencode.ai/inference/go/v1")
+    _, extra = resolve_model()
+    assert "extra_headers" not in extra
+
+
+def test_resolve_model_non_vllm_override_gets_no_opencode_headers(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("GOLDILOCKS_AGENT_MODEL", "not-a-real-provider/nope")
+    monkeypatch.setenv("VLLM_API_BASE", "https://opencode.ai/inference/go/v1")
+    _, extra = resolve_model(thread_id="thread-42")
+    assert extra == {}
+
+
+def test_resolve_model_cloud_model_gets_no_opencode_headers(monkeypatch) -> None:
+    monkeypatch.delenv("GOLDILOCKS_AGENT_MODEL", raising=False)
+    monkeypatch.setenv("VLLM_API_BASE", "https://opencode.ai/inference/go/v1")
+    monkeypatch.setattr(
+        "goldilocks_agent.graph.get_api_key",
+        lambda provider: "sk-anthropic" if provider == "anthropic" else None,
+    )
+    model, extra = resolve_model("anthropic-claude", thread_id="thread-42")
+    assert model == "anthropic/claude-sonnet-5"
+    assert extra == {"api_key": "sk-anthropic"}
+
+
 def test_every_cloud_model_names_a_provider_whose_key_can_be_saved() -> None:
     from goldilocks_agent.config import _PROVIDER_ENV_VARS
     from goldilocks_agent.graph import CLOUD_MODELS
@@ -685,10 +753,18 @@ def test_opencode_go_models_use_the_opencode_go_key_and_endpoint(
         return "k-oc-go"
 
     monkeypatch.setattr("goldilocks_agent.graph.get_api_key", api_key)
-    model, extra = resolve_model(model_id)
+    model, extra = resolve_model(model_id, thread_id="thread-99")
     assert model == litellm_model
     assert asked == ["opencode_go"]
-    assert extra == {"api_base": "https://opencode.ai/zen/go/v1", "api_key": "k-oc-go"}
+    assert extra == {
+        "api_base": "https://opencode.ai/inference/go/v1",
+        "api_key": "k-oc-go",
+        "extra_headers": {
+            "x-opencode-session": "thread-99",
+            "User-Agent": extra["extra_headers"]["User-Agent"],
+        },
+    }
+    assert extra["extra_headers"]["User-Agent"].startswith("goldilocks-agent/")
 
 
 def test_opencode_go_models_without_a_key_send_none(monkeypatch) -> None:
@@ -696,14 +772,14 @@ def test_opencode_go_models_without_a_key_send_none(monkeypatch) -> None:
     monkeypatch.delenv("OPENCODE_GO_API_BASE", raising=False)
     monkeypatch.setattr("goldilocks_agent.graph.get_api_key", lambda provider: None)
     _, extra = resolve_model("opencode-go-qwen")
-    assert extra == {"api_base": "https://opencode.ai/zen/go/v1"}
+    assert extra == {"api_base": "https://opencode.ai/inference/go/v1"}
 
 
 def test_opencode_go_api_base_can_be_overridden(monkeypatch) -> None:
     monkeypatch.delenv("GOLDILOCKS_AGENT_MODEL", raising=False)
     monkeypatch.setattr("goldilocks_agent.graph.get_api_key", lambda provider: "k")
     monkeypatch.setenv("OPENCODE_GO_API_BASE", "https://gateway.example/v1")
-    _, extra = resolve_model("opencode-go-glm")
+    _, extra = resolve_model("opencode-go-glm", thread_id="thread-99")
     assert extra == {"api_base": "https://gateway.example/v1", "api_key": "k"}
 
 

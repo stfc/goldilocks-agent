@@ -40,8 +40,13 @@ port on your computer (`OLLAMA_API_BASE`).
 
 The menu also lists three OpenCode Go models (GLM-5.3, Qwen4 Max and Kimi
 K3.1 Pro), which need an OpenCode Go API key. Goldilocks sends them to
-`https://opencode.ai/zen/go/v1`, or to the address in `OPENCODE_GO_API_BASE`
-if you set that.
+`https://opencode.ai/inference/go/v1`, or to the address in
+`OPENCODE_GO_API_BASE` if you set that. A request to opencode.ai carries a
+`User-Agent` of `goldilocks-agent/<version>` and the chat's id as
+`x-opencode-session`, as OpenCode Go asks of its clients; no other service
+gets either. OpenCode Go is meant for coding agents, so check
+[its terms](https://opencode.ai/docs/go/#where-can-i-use-it) before using it
+for Goldilocks.
 
 To use one model for every chat, whatever the menu says, set
 `GOLDILOCKS_AGENT_MODEL` to a

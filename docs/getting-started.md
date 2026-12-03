@@ -262,11 +262,12 @@ when you sign in to your computer** in its **Settings → General**.
     This only changes how much it explains; you can change it later in
     **Settings**.
 3. **Cloud model:** click **Settings** at the bottom left. Under **Chat model
-    and API keys**, paste your key next to Claude, OpenAI, Gemini or OpenCode Go and click
-    **Save**: it shows "Saved". Close Settings.
+    and API keys**, paste your key next to Claude, OpenAI, Gemini or
+    OpenCode Go and click **Save**: it shows "Saved". Close Settings.
 4. In the model menu next to the message box, pick your model: **Claude**,
-    **OpenAI**, **Gemini** or an **OpenCode Go** model for a cloud model, **Qwen3.8-27B** for the local
-    one. The menu starts on Claude. Goldilocks remembers your choice.
+    **OpenAI**, **Gemini** or an **OpenCode Go** model for a cloud model,
+    **Qwen3.8-27B** for the local one. The menu starts on Claude. Goldilocks
+    remembers your choice.
 5. **Materials Project (optional, free):** log in at
     <https://materialsproject.org/api>, copy your API key from that page and
     paste it in **Settings** under **Databases**. Without it, Find in
