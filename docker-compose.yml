@@ -34,6 +34,7 @@ services:
       ANTHROPIC_API_KEY:
       OPENAI_API_KEY:
       GEMINI_API_KEY:
+      OPENCODE_GO_API_KEY:
       MP_API_KEY:
       GOLDILOCKS_AGENT_MLIP_ENABLED: "1"
       # DFT Workbench's backend is goldilocks-core from PyPI, the release in

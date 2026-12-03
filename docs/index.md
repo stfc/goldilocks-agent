@@ -23,7 +23,7 @@ is goldilocks-core's own page.
 | | [Website](https://workbench.goldilocks.ac.uk) | [Your own computer](getting-started.md) |
 |---|---|---|
 | To start | nothing to install | Docker, about 20 GB of disk |
-| Chat model | Qwen3.8-27B, on STFC's server | Claude, OpenAI or Gemini with your own API key, or Qwen3.8-27B on your computer |
+| Chat model | Qwen3.8-27B, on STFC's server | Claude, OpenAI, Gemini or OpenCode Go with your own API key, or Qwen3.8-27B on your computer |
 | Find in Databases | Materials Cloud, NOMAD and JARVIS | the same, plus Materials Project with your own free key |
 | DFT Workbench, MLIP Playground, Post Analysis | yes | yes |
 | Your chats | on STFC's server, deleted 24 hours after your last message; the sidebar lists the ones this browser tab started | on your computer, until you delete them |

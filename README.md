@@ -20,7 +20,7 @@ the local version:
 ## Run it on your own computer
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/), and
-either an API key for Claude, OpenAI or Gemini, or
+either an API key for Claude, OpenAI, Gemini or OpenCode Go, or
 [Ollama](https://ollama.com) with `ollama pull qwen3.8`. Then:
 
 ```bash

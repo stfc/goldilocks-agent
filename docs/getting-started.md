@@ -113,7 +113,7 @@ up both and switch between them in the app:
 
 | | A. Cloud model | B. Local model |
 |---|---|---|
-| Which | Claude, OpenAI or Gemini | Qwen3.8-27B, run by Ollama |
+| Which | Claude, OpenAI, Gemini or OpenCode Go | Qwen3.8-27B, run by Ollama |
 | Runs on | the provider's servers | your own computer |
 | You need | an API key, paid for by you | a powerful computer (see B) |
 | Your messages and structures | are sent to that provider | stay on your computer |
@@ -124,6 +124,7 @@ up both and switch between them in the app:
     - Claude: <https://console.anthropic.com/>, then **API keys**
     - OpenAI: <https://platform.openai.com/api-keys>
     - Gemini: <https://aistudio.google.com/apikey>
+    - OpenCode Go: <https://opencode.ai/console/go>
 2. Copy the key and keep it somewhere safe: providers usually show it only
     once. You paste it into Goldilocks in [Step 4](#step-4-open-goldilocks-and-set-it-up).
 
@@ -261,10 +262,10 @@ when you sign in to your computer** in its **Settings → General**.
     This only changes how much it explains; you can change it later in
     **Settings**.
 3. **Cloud model:** click **Settings** at the bottom left. Under **Chat model
-    and API keys**, paste your key next to Claude, OpenAI or Gemini and click
+    and API keys**, paste your key next to Claude, OpenAI, Gemini or OpenCode Go and click
     **Save**: it shows "Saved". Close Settings.
 4. In the model menu next to the message box, pick your model: **Claude**,
-    **OpenAI** or **Gemini** for a cloud model, **Qwen3.8-27B** for the local
+    **OpenAI**, **Gemini** or an **OpenCode Go** model for a cloud model, **Qwen3.8-27B** for the local
     one. The menu starts on Claude. Goldilocks remembers your choice.
 5. **Materials Project (optional, free):** log in at
     <https://materialsproject.org/api>, copy your API key from that page and

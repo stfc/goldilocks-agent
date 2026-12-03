@@ -647,6 +647,66 @@ def test_cloud_models_keep_their_own_reasoning_defaults(monkeypatch) -> None:
     assert extra == {"api_key": "k"}
 
 
+def test_every_cloud_model_names_a_provider_whose_key_can_be_saved() -> None:
+    from goldilocks_agent.config import _PROVIDER_ENV_VARS
+    from goldilocks_agent.graph import CLOUD_MODELS
+
+    assert {provider for provider, _ in CLOUD_MODELS.values()} <= set(
+        _PROVIDER_ENV_VARS
+    )
+    assert {
+        model_id: litellm_model
+        for model_id, (provider, litellm_model) in CLOUD_MODELS.items()
+        if provider == "opencode_go"
+    } == {
+        "opencode-go-glm": "hosted_vllm/glm-5.3",
+        "opencode-go-qwen": "hosted_vllm/qwen4-max",
+        "opencode-go-kimi": "hosted_vllm/kimi-k3.1-pro",
+    }
+
+
+@pytest.mark.parametrize(
+    ("model_id", "litellm_model"),
+    [
+        ("opencode-go-glm", "hosted_vllm/glm-5.3"),
+        ("opencode-go-qwen", "hosted_vllm/qwen4-max"),
+        ("opencode-go-kimi", "hosted_vllm/kimi-k3.1-pro"),
+    ],
+)
+def test_opencode_go_models_use_the_opencode_go_key_and_endpoint(
+    monkeypatch, model_id, litellm_model
+) -> None:
+    monkeypatch.delenv("GOLDILOCKS_AGENT_MODEL", raising=False)
+    monkeypatch.delenv("OPENCODE_GO_API_BASE", raising=False)
+    asked: list[str] = []
+
+    def api_key(provider):
+        asked.append(provider)
+        return "k-oc-go"
+
+    monkeypatch.setattr("goldilocks_agent.graph.get_api_key", api_key)
+    model, extra = resolve_model(model_id)
+    assert model == litellm_model
+    assert asked == ["opencode_go"]
+    assert extra == {"api_base": "https://opencode.ai/zen/go/v1", "api_key": "k-oc-go"}
+
+
+def test_opencode_go_models_without_a_key_send_none(monkeypatch) -> None:
+    monkeypatch.delenv("GOLDILOCKS_AGENT_MODEL", raising=False)
+    monkeypatch.delenv("OPENCODE_GO_API_BASE", raising=False)
+    monkeypatch.setattr("goldilocks_agent.graph.get_api_key", lambda provider: None)
+    _, extra = resolve_model("opencode-go-qwen")
+    assert extra == {"api_base": "https://opencode.ai/zen/go/v1"}
+
+
+def test_opencode_go_api_base_can_be_overridden(monkeypatch) -> None:
+    monkeypatch.delenv("GOLDILOCKS_AGENT_MODEL", raising=False)
+    monkeypatch.setattr("goldilocks_agent.graph.get_api_key", lambda provider: "k")
+    monkeypatch.setenv("OPENCODE_GO_API_BASE", "https://gateway.example/v1")
+    _, extra = resolve_model("opencode-go-glm")
+    assert extra == {"api_base": "https://gateway.example/v1", "api_key": "k"}
+
+
 def test_dft_set_keeps_the_user_message_it_came_from(monkeypatch) -> None:
     """Design doc 3.3: a value dft_set stamps `human` traces back to the user
     message the turn answers. The runtime records that id with the tool

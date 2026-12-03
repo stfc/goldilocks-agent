@@ -93,10 +93,15 @@ LOCAL_MODEL = "ollama_chat/qwen3.8:latest"
 # the replacement, which is what's recorded below). "openai" is still an
 # unverified best-effort guess -- expect to correct it the first time
 # someone actually tests an OpenAI key.
+OPENCODE_GO_API_BASE = "https://opencode.ai/zen/go/v1"
+
 CLOUD_MODELS = {
     "anthropic-claude": ("anthropic", "anthropic/claude-sonnet-5"),
     "openai-gpt": ("openai", "openai/gpt-4o"),
     "google-gemini": ("google", "gemini/gemini-3.6-flash"),
+    "opencode-go-glm": ("opencode_go", "hosted_vllm/glm-5.3"),
+    "opencode-go-qwen": ("opencode_go", "hosted_vllm/qwen4-max"),
+    "opencode-go-kimi": ("opencode_go", "hosted_vllm/kimi-k3.1-pro"),
 }
 
 
@@ -136,6 +141,9 @@ def resolve_model(model_id: str | None = None) -> tuple[str, dict]:
     Ollama -- `GOLDILOCKS_AGENT_MODEL=hosted_vllm/<model>` plus `VLLM_API_BASE`).
     Otherwise: a recognized cloud `model_id` routes to that provider using its
     stored credential (design doc 11.2); anything else falls back to local Ollama.
+    An OpenCode Go model goes to the `OPENCODE_GO_API_BASE` environment
+    variable's address, else to OpenCode's own, with the key saved under
+    `opencode_go`.
     """
     override = os.environ.get("GOLDILOCKS_AGENT_MODEL")
     if override:
@@ -152,8 +160,15 @@ def resolve_model(model_id: str | None = None) -> tuple[str, dict]:
         return override, extra
     if model_id in CLOUD_MODELS:
         provider, litellm_model = CLOUD_MODELS[model_id]
+        extra = {}
+        if provider == "opencode_go":
+            extra["api_base"] = (
+                os.environ.get("OPENCODE_GO_API_BASE") or OPENCODE_GO_API_BASE
+            )
         api_key = get_api_key(provider)
-        return litellm_model, ({"api_key": api_key} if api_key else {})
+        if api_key:
+            extra["api_key"] = api_key
+        return litellm_model, extra
     return LOCAL_MODEL, _self_hosted_options(LOCAL_MODEL)
 
 
