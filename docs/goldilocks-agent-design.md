@@ -1910,6 +1910,16 @@ Junwen 提出：面板里的每个选择框都应该能通过聊天来改，DFT 
 - **范围**：先做 DFT Workbench，服务器已有 draft 和 revision。MLIP Playground 和 Find in Databases 要先让面板请求带上 chat id，由服务器按聊天记下来。
 - **不选**：用户从 Tool 回到聊天时给模型发一条消息。内嵌面板没有"回到聊天"这个时刻；每次多一次模型调用，还多一段用户没要的回复。
 - 本节"连续编辑不说话、离散意图变成消息"的分界不变：连续编辑仍然不触发模型，只在用户下一次说话时作为说明带上。
+- **第一阶段已做（DFT Workbench，2026-12-04）**：
+  - `tools/note.py` 在 `/api/chat` 收到新消息时生成说明；`tools/dft_workbench/note.py` 比较两份 draft，每项一行，写成"旧 → 新"，去掉的 override 写成 `automatic`。
+  - 新表 `dft_drafts_seen` 记模型最后看到的 draft。结构只记文件名和 `structure_key`，不存文件内容。删聊天时和 draft 一起删。
+  - "模型已看到"在两个时刻记录：每轮取说明时；聊天工具保存 draft 时（`_commit`，`dft_open_structure` 和 `dft_set` 的结果里带着 calculation）。issue 原写"每轮结束时记录"，没这样做：那样的话，回复还在流式输出时用户在面板里的改动会被当成已看到，永远进不了说明。
+  - 模型第一次看到某个 draft 时（比如新聊天里用户在面板打开结构），说明列出全部字段。升级后，已有 draft 的聊天在下一轮会收到一次这样的完整说明。
+  - 说明和 `display` 存在消息的 `additional_kwargs` 里，不发给模型；历史接口返回 `tools_note`；SSE 先发一个 `tools_note` 事件，气泡立刻显示折叠的说明。
+  - 浏览器 `send()` 发请求前先保存面板里还在 300 ms 防抖中的改动，否则刚改完就发的消息会漏掉。
+  - prompt：消息开头可能有 goldilocks-agent 的方括号说明，不是用户写的；之前 review 的值可能过时，引用前重新调 `dft_settings` 或 `dft_review`。
+  - 评测 M12（说明里 task 改成 band 后问现在是什么 task）、M13（说明后用户只说谢谢，不调工具）：qwen3.8 各 3/3。
+- **第二阶段未做**：MLIP Playground 和 Find in Databases（面板请求带 chat id，服务器按聊天记下运行和搜索），以及面板生成的 bundle 和 mMACE 排序（要等 core#298）。
 
 #### ★★ 2026-12-04 补：自旋极化的 review 自带磁序候选，删掉 `dft_magnetic_orderings`（#195）
 

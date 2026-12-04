@@ -53,6 +53,7 @@ from goldilocks_agent.tools.chat_structures import (
 )
 from goldilocks_agent.tools.context import ToolContext
 from goldilocks_agent.tools.dft_workbench import bundles, ranking
+from goldilocks_agent.tools.dft_workbench.note import seen_form
 from goldilocks_agent.tools.dft_workbench.review import (
     calculation_of,
     failure_text,
@@ -156,7 +157,9 @@ async def _commit(
 ) -> DftDraft:
     """Saves `change` applied to the chat's draft, under the revision it was
     made from, and tells the browser. A panel edit saved meanwhile wins the
-    race; the change is then made once more on top of it."""
+    race; the change is then made once more on top of it. The saved draft
+    counts as seen by the model, whose tool result carries its calculation,
+    so the next turn's note leaves it out (#196)."""
     for _attempt in range(2):
         revision, current = await _load(ctx)
         changed = change(current)
@@ -164,6 +167,7 @@ async def _commit(
             ctx.store, ctx.thread_id, changed.model_dump(), revision
         )
         if saved:
+            await store.put_dft_draft_seen(ctx.store, ctx.thread_id, seen_form(row))
             ctx.emit({"type": "dft_draft", "draft": row})
             return changed
     raise ValueError(UNSETTLED)

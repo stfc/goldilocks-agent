@@ -650,6 +650,87 @@ def test_a_messages_display_comes_back_on_reload_but_never_reaches_the_model(
     assert sent == [{"role": "user", "content": content}] * len(calls)
 
 
+_PANEL_DRAFT = {
+    "vocabulary": "6",
+    "structure": {"structure_content": "data_Si\n", "structure_name": "Si.cif"},
+    "code": "quantum_espresso",
+    "task": "scf_single_point",
+    "hpc": None,
+    "overrides": {},
+}
+
+
+def _panel_saves(client, base_revision: int, **fields) -> None:
+    """The DFT Workbench panel saving the chat's draft, as the browser does."""
+    reply = client.put(
+        "/api/chat/t/dft/draft",
+        json={"base_revision": base_revision, "draft": {**_PANEL_DRAFT, **fields}},
+    )
+    assert reply.status_code == 200
+
+
+def _say(client, text: str) -> list[tuple[str, dict | str]]:
+    reply = client.post(
+        "/api/chat",
+        json={"thread_id": "t", "message": {"role": "user", "content": text}},
+    )
+    return _events(reply.text)
+
+
+def _last_user_message(call: dict) -> str:
+    return [m for m in call["messages"] if m["role"] == "user"][-1]["content"]
+
+
+def test_a_panel_change_between_turns_reaches_the_model_once_as_a_note(
+    tmp_path, monkeypatch
+) -> None:
+    """#196: what the user changed in DFT Workbench's panel since the
+    model's last turn goes ahead of their next message, once, and the chat
+    gets it to show on that message, live and after a reload."""
+    from goldilocks_agent.tools.note import HEADER
+
+    with _make_client(tmp_path, monkeypatch) as client:
+        calls = _stub_litellm(monkeypatch)  # reviews, then replies
+        _panel_saves(client, 0)
+        _say(client, "Review it.")
+        _panel_saves(client, 1, task="band")
+        events = _say(client, "What is set now?")
+        _say(client, "Thanks.")
+        history = client.get("/api/chat/t").json()["messages"]
+
+    first, _, changed, unchanged = (_last_user_message(call) for call in calls)
+    assert first.startswith(f"{HEADER}\nDFT Workbench:\n- opened Si.cif\n")
+    note = f"{HEADER}\nDFT Workbench:\n- task: scf_single_point → band"
+    assert changed == f"{note}\n\nWhat is set now?"
+    assert unchanged == "Thanks."
+    assert events[0] == ("tools_note", {"type": "tools_note", "note": note})
+    users = [entry for entry in history if entry["role"] == "user"]
+    assert users[1] == {
+        "role": "user",
+        "content": changed,
+        "display": "What is set now?",
+        "tools_note": note,
+    }
+    assert users[2] == {"role": "user", "content": "Thanks."}
+
+
+def test_a_change_a_chat_tool_made_isnt_noted_again(tmp_path, monkeypatch) -> None:
+    """#196: the model saw the draft its own dft_set saved in the tool's
+    result, so the next turn carries no note of it."""
+    with _make_client(tmp_path, monkeypatch) as client:
+        calls = _stub_litellm(
+            monkeypatch, tool="dft_set", arguments='{"values": {"task": "band"}}'
+        )
+        _panel_saves(client, 0)
+        _say(client, "Switch it to a band structure.")
+        draft = client.get("/api/chat/t/dft/draft").json()["draft"]
+        events = _say(client, "What is set now?")
+
+    assert (draft["revision"], draft["task"]) == (2, "band")
+    assert _last_user_message(calls[-1]) == "What is set now?"
+    assert all(event != "tools_note" for event, _ in events)
+
+
 def test_conversation_search_404s_in_the_shared_deployment(
     tmp_path, monkeypatch
 ) -> None:
