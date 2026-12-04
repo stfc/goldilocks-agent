@@ -2245,8 +2245,11 @@ export default function App() {
   const structureMatchResults = dbSearchHistory[dbActiveSearchIndex]?.result ?? null;
   const importedEntries = structureSearchState.importedEntries;
 
-  function updateStructureSearchState(patch) {
-    updateCurrentSession((current) => {
+  // Updates Find in Databases' state in chat `sessionId`, the active chat by
+  // default.
+  function updateStructureSearchState(patch, sessionId = session?.id) {
+    if (!sessionId) return;
+    replaceSession(sessionId, (current) => {
       const prev = current.modeState?.["structure-search"] ?? DEFAULT_STRUCTURE_SEARCH_STATE;
       const next = typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
       return { ...current, modeState: { ...current.modeState, "structure-search": next } };
@@ -2701,10 +2704,16 @@ export default function App() {
   }
 
   function addCurrentChatToProject(projectId) {
-    if (!session || !projectId) return;
-    replaceSession(session.id, (current) => ({ ...current, projectId }));
+    if (!projectId) return;
     setActiveProjectId(projectId);
     setAddToProjectOpen(false);
+    // A new chat doesn't exist until its first message or upload: it joins
+    // the project then, like one started with newChat(projectId) (#193).
+    if (!session) {
+      setDraftProjectId(projectId);
+      return;
+    }
+    replaceSession(session.id, (current) => ({ ...current, projectId }));
     // Fire-and-forget: the chat's own local state already reflects the move,
     // and the next /api/chat turn would re-derive it anyway (design doc 16 --
     // the index is a queryable mirror, not a second source of truth).
@@ -2855,14 +2864,10 @@ export default function App() {
     if (file) readFile(file);
   }
 
+  // Opens `tool` in the active chat, creating the chat first on a new one.
+  // Returns that chat's id.
   function activateTool(tool) {
-    let targetId = session?.id ?? null;
-    if (!targetId) {
-      const newSession = createSession(draftProjectId);
-      setSessions((prev) => [newSession, ...prev]);
-      setActiveId(newSession.id);
-      targetId = newSession.id;
-    }
+    const targetId = ensureSession().id;
     replaceSession(targetId, (current) => ({
       ...current,
       tool: tool.id,
@@ -2881,6 +2886,7 @@ export default function App() {
     setShowStructureViewer(false);
     setShowFilesPanel(false);
     inputRef.current?.focus();
+    return targetId;
   }
 
   function clearTool() {
@@ -3144,14 +3150,15 @@ export default function App() {
 
   async function handleFormulaSearch() {
     const formula = pickerFormulaStr(pickerElements).replace(/\s+/g, "");
-    if (!formula || !session) return;
+    if (!formula) return;
 
-    const tool = TOOLS.find((m) => m.id === "structure-search");
-    activateTool(tool);
-    updateStructureSearchState({ queryMode: "formula", formula });
+    // On a new chat this creates it (#193). The search state goes to the
+    // returned chat by id: `session` is still null until React re-renders.
+    const targetId = activateTool(TOOLS.find((m) => m.id === "structure-search"));
+    updateStructureSearchState({ queryMode: "formula", formula }, targetId);
     setPickerElements({});
 
-    await runStructureSearch(session.id, formula, []);
+    await runStructureSearch(targetId, formula, []);
   }
 
   function updateTheme(nextTheme) {
@@ -10318,35 +10325,39 @@ export default function App() {
                         />
 
                         <div className="composer-controls">
-                          <div style={{ position: "relative" }} ref={plusRef}>
-                            <button
-                              className={`composer-btn${plusOpen ? " open" : ""}`}
-                              onClick={() => setPlusOpen((open) => !open)}
-                              title="Open actions"
-                              aria-label="Open actions"
-                            >
-                              <GridIcon />
-                            </button>
-                            {plusOpen && (
-                              <div className="plus-menu">
-                                <div className="menu-label">Actions</div>
-                                <div
-                                  className="menu-item"
-                                  onClick={() => {
-                                    setPlusOpen(false);
-                                    setPendingProjectId(projects[0]?.id ?? null);
-                                    setAddToProjectOpen(true);
-                                  }}
-                                >
-                                  <div className="menu-item-icon">📁</div>
-                                  <div className="menu-item-copy">
-                                    <strong>Add to Project</strong>
-                                    <span>Save this chat to a research project</span>
+                          {/* Its only action, Add to Project, needs the
+                              projects the website doesn't have (#193). */}
+                          {!SHARED_DEPLOYMENT && (
+                            <div style={{ position: "relative" }} ref={plusRef}>
+                              <button
+                                className={`composer-btn${plusOpen ? " open" : ""}`}
+                                onClick={() => setPlusOpen((open) => !open)}
+                                title="Open actions"
+                                aria-label="Open actions"
+                              >
+                                <GridIcon />
+                              </button>
+                              {plusOpen && (
+                                <div className="plus-menu">
+                                  <div className="menu-label">Actions</div>
+                                  <div
+                                    className="menu-item"
+                                    onClick={() => {
+                                      setPlusOpen(false);
+                                      setPendingProjectId(projects[0]?.id ?? null);
+                                      setAddToProjectOpen(true);
+                                    }}
+                                  >
+                                    <div className="menu-item-icon">📁</div>
+                                    <div className="menu-item-copy">
+                                      <strong>Add to Project</strong>
+                                      <span>Save this chat to a research project</span>
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                            )}
-                          </div>
+                              )}
+                            </div>
+                          )}
 
                           <button className="composer-btn" onClick={() => fileRef.current?.click()}>
                             <ClipIcon />
@@ -10458,10 +10469,15 @@ export default function App() {
 
                     <div className="composer-hint">
                       Goldilocks prototype · Enter to send · Shift+Enter for new line ·{" "}
-                      <span className="inline-grid-hint" aria-label="grid actions button">
-                        <GridIcon />
-                      </span>{" "}
-                      for actions · pick a tool on the right
+                      {!SHARED_DEPLOYMENT && (
+                        <>
+                          <span className="inline-grid-hint" aria-label="grid actions button">
+                            <GridIcon />
+                          </span>{" "}
+                          for actions ·{" "}
+                        </>
+                      )}
+                      pick a tool on the right
                     </div>
                   </div>
                 </div>
