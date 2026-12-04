@@ -86,7 +86,7 @@ test("the chat switches the task the user asks for, in the panel too", async ({ 
   const card = page.locator(".review-card").last();
   await expect(card).toContainText("phonon");
   await card.getByRole("button", { name: "Open in DFT Workbench" }).click();
-  await expect(page.locator(".tools-fullpage").getByLabel("Task")).toHaveValue(phonon);
+  await expect(page.locator(".tools-fullpage").getByLabel("Task", { exact: true })).toHaveValue(phonon);
 });
 
 // Any panel setting, not just the task: a value the user gives in chat lands
