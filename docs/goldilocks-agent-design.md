@@ -37,8 +37,9 @@
 >   （ruff 的 banned-api 规则、`tests/test_core_pin.py`）。`pyproject.toml` 里的 `mcp` 依赖没有代码用到，Junwen 2026-11-17 定保留。
 > - **六张 Tool 卡**：
 >   - Find in Databases ✅；
->   - DFT Workbench ✅：内嵌 core 的 Workbench；聊天有六个**在服务端执行**的工具：`dft_open_structure`、`dft_settings`、`dft_set`、
->     `dft_review`、`dft_download_bundle`、`dft_magnetic_orderings`（只列出，不排序），见 12.5 的 2026-11-12 补注；
+>   - DFT Workbench ✅：内嵌 core 的 Workbench；聊天有五个**在服务端执行**的工具：`dft_open_structure`、`dft_settings`、`dft_set`、
+>     `dft_review`、`dft_download_bundle`，见 12.5 的 2026-11-12 补注。自旋极化的 review 会附上磁序候选（只列出，不排序），
+>     `dft_magnetic_orderings` 已删除，见 12.5 的 2026-12-04 补注（#195）；
 >   - MLIP Playground 线上、本地都提供（2026-12-01 起，#160，线上跑在 A100 上、有显存预算，见十二节的 2026-12-01 补注）；
 >     AiiDAlab-QE（原名 AiiDA）**只在本地版提供**（十二节的 2026-11-09 补注），还没有后端（#84）；
 >   - Post Analysis 只做了声子可视化；Beyond DFT 哪里都没开放。
@@ -1909,6 +1910,17 @@ Junwen 提出：面板里的每个选择框都应该能通过聊天来改，DFT 
 - **范围**：先做 DFT Workbench，服务器已有 draft 和 revision。MLIP Playground 和 Find in Databases 要先让面板请求带上 chat id，由服务器按聊天记下来。
 - **不选**：用户从 Tool 回到聊天时给模型发一条消息。内嵌面板没有"回到聊天"这个时刻；每次多一次模型调用，还多一段用户没要的回复。
 - 本节"连续编辑不说话、离散意图变成消息"的分界不变：连续编辑仍然不触发模型，只在用户下一次说话时作为说明带上。
+
+#### ★★ 2026-12-04 补：自旋极化的 review 自带磁序候选，删掉 `dft_magnetic_orderings`（#195）
+
+- **起因**：网站上 NiO（反铁磁）的 review 被总结成"spin-polarized FM, U = 6.2 eV"，聊天没提还有其他磁序。本地 staging 用 qwen3.8 复现：模型只调了 `dft_open_structure` 和 `dft_review`。prompt 只写了 `dft_magnetic_orderings` 做什么，没写什么时候用；core 的 review 里也没有提示它去查。
+- **决定（Junwen）**：
+  - 服务器：`dft_review` 和 `dft_set` 的 review 是自旋极化时，再调一次 core 的 `/magnetic-orderings`（只枚举，不跑 mMACE），返回 `magnetic_orderings`：当前用的构型（`ordering.applied`）、选它的档位（`field_sources.magnetic_ordering`）、每个候选的 label、formula、原子数。非磁性的 review 不多调 core；列出失败时 review 照常返回，附上原因。
+  - 聊天卡片：在 Spin 下面加"Magnetic ordering"和"Other orderings"两行，值来自 core，不是模型的转述（#74）。有其他候选时，卡片多一个 Rank orderings 按钮，打开全页 Workbench 并滚到 Magnetic Orderings 卡片，由用户点 Run mMACE。
+  - prompt：自旋极化的 review 之后，说当前用的是哪个构型、还有其他候选，用户可以在 Magnetic Orderings 卡片里用 mMACE 排序，选定后用 `dft_set` 设 `magnetic_ordering`。不替用户选。删掉了"with their ranking if the user ran one"，这一点在 core#298 之前做不到。
+  - 删掉 `dft_magnetic_orderings`：review 已经返回同样的候选，它也是先调 `/explain` 再调 `/magnetic-orderings`，留着就是两条路径。
+- **只拿 prompt 不行**：qwen3.8 会跳过 prompt 只描述、没要求的工具。所以候选由服务器带回，不靠模型记得去调。
+- 评测 M8（bcc Fe，core 0.4.0 录下的 `explain-fe.json`）：qwen3.8 3/3，回答点出 fm 和 afm-1，指向 mMACE 排序，没有调工具。
 
 ### 12.6 ★★ 已定（2026-09-15）：MODE 是会话上的可变字段，不是创建时钉死的属性
 

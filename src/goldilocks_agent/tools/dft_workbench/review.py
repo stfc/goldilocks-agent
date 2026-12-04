@@ -89,6 +89,42 @@ def review_for_model(draft: DftDraft, explain: dict) -> dict:
     }
 
 
+def is_spin_polarized(explain: dict) -> bool:
+    """Whether core reviewed a spin-polarized calculation: the case in which
+    DFT Workbench shows its Magnetic Orderings card."""
+    magnetic = explain["records"].get("magnetic") or {}
+    value = magnetic.get("value") if magnetic.get("status") == "resolved" else None
+    return isinstance(value, dict) and value.get("spin_polarized") is True
+
+
+def orderings_for_model(explain: dict, listing: dict | CoreFailure) -> dict:
+    """For a spin-polarized review (#195): the magnetic ordering it applied
+    and the tier that chose it, with every candidate core's
+    `/magnetic-orderings` lists for the structure (label, formula, atom
+    count). The listing isn't ranked: the user ranks it with mMACE in DFT
+    Workbench, and that ranking doesn't reach the server before
+    goldilocks-core#298. The candidates' override values stay with core and
+    the panel. A listing core failed gives its reason instead."""
+    magnetic = explain["records"]["magnetic"]
+    ordering = {
+        "applied": (magnetic["value"].get("ordering") or {}).get("applied"),
+        "source": (magnetic.get("field_sources") or {}).get(
+            "magnetic_ordering", magnetic.get("source")
+        ),
+    }
+    if isinstance(listing, CoreFailure):
+        return {**ordering, "error": failure_text(listing)}
+    warnings = [w.get("message") for w in listing.get("warnings", [])]
+    return {
+        **ordering,
+        "candidates": [
+            {key: candidate.get(key) for key in ("label", "formula", "natoms")}
+            for candidate in listing.get("candidates", [])
+        ],
+        **({"warnings": warnings} if warnings else {}),
+    }
+
+
 def findings_text(findings: list[dict]) -> str:
     """Blocking findings, each with the override patches that resolve it,
     for an error the model reads."""

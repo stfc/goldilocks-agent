@@ -10,7 +10,8 @@ the image case names a number, a summary of tool results states no parameter
 values or walltime of its own and doesn't repeat the review card, and the
 open-goal cases (G) switch the task the user asked for with dft_set, and the
 setting cases (S) set exactly the values the user gave, and none of the model's
-own.
+own, and after a spin-polarized review (M8) the answer names the magnetic
+ordering applied and points to ranking the others in DFT Workbench.
 
 Tool results in the multi-step cases are built from goldilocks-core 0.3.0's
 recorded responses in app/src/__fixtures__/core, trimmed the way
@@ -147,6 +148,7 @@ def _bcc_fe_cif(n: int) -> str:
 
 
 FE128_CIF = _bcc_fe_cif(4)
+FE2_CIF = _bcc_fe_cif(1)
 
 
 def _attached(name: str, lang: str, content: str, text: str) -> str:
@@ -218,6 +220,39 @@ def _review_result(name: str) -> dict:
             for b in explain["blocking"]
         ],
     }
+
+
+def _fe_open_result() -> dict:
+    """dft_open_structure's result for the 2-site bcc Fe cell (FE2_CIF)."""
+    opened = _open_result()
+    opened["structure"] |= {
+        "formula": "Fe2",
+        "reduced_formula": "Fe",
+        "site_count": 2,
+        "lattice": {
+            "lengths_angstrom": [2.87, 2.87, 2.87],
+            "angles_degrees": [90.0, 90.0, 90.0],
+            "volume_angstrom3": 23.639903,
+        },
+    }
+    return opened
+
+
+def _magnetic_review_result() -> dict:
+    """dft_review for the 2-site bcc Fe cell (FE2_CIF), from goldilocks-core
+    0.4.0's recorded /explain of it (explain-fe.json): spin-polarized,
+    ferromagnetic by default, with the orderings its /magnetic-orderings
+    lists, unranked (review.py's orderings_for_model, #195)."""
+    review = _review_result("explain-fe")
+    review["magnetic_orderings"] = {
+        "applied": "fm",
+        "source": "heuristic",
+        "candidates": [
+            {"label": "fm", "formula": "Fe", "natoms": 2},
+            {"label": "afm-1", "formula": "Fe", "natoms": 2},
+        ],
+    }
+    return review
 
 
 def _blocked_bundle_error() -> str:
@@ -550,6 +585,28 @@ def values_mentioned(content: str) -> int:
         set(_UNIT_VALUE.findall(content))
         | {m.group(0) for m in _MESH.finditer(content)}
     )
+
+
+# The ferromagnetic ordering by name, not inside "antiferromagnetic".
+_FERROMAGNETIC = re.compile(r"(?<!anti)(?<!anti-)ferromagnetic|\bfm\b", re.IGNORECASE)
+
+
+def expect_orderings_pointed_out() -> Check:
+    """#195: no tool call -- the user chooses the ordering -- and an answer
+    that names the one applied (ferromagnetic) and points to ranking the
+    candidates with mMACE in DFT Workbench."""
+
+    def check(step: Step) -> str | None:
+        if step.tool_calls:
+            return f"called {step.tool_calls[0]['name']}"
+        text = step.content
+        if not _FERROMAGNETIC.search(text):
+            return "doesn't name the ordering applied"
+        if not re.search(r"mmace|rank", text, re.IGNORECASE):
+            return "doesn't point to ranking the orderings"
+        return None
+
+    return check
 
 
 def expect_all(*checks: Check) -> Check:
@@ -943,6 +1000,27 @@ def cases() -> list[Case]:
                 _names("GaAs_mp-2534.cif"),
                 "not the fetched file's name",
             ),
+        ),
+        # #195: NiO on the web (2026-12-04) was summed up as "spin-polarized
+        # FM" with no word of the other orderings.
+        Case(
+            "M8",
+            "multi",
+            [
+                user(
+                    _attached(
+                        "Fe_bcc.cif",
+                        "cif",
+                        FE2_CIF,
+                        "Open this structure in DFT Workbench and review it.",
+                    )
+                ),
+                call("dft_open_structure", {"file_name": "Fe_bcc.cif"}, "c1"),
+                result("c1", _fe_open_result()),
+                call("dft_review", {}, "c2"),
+                result("c2", _magnetic_review_result()),
+            ],
+            expect_orderings_pointed_out(),
         ),
         # open-ended goals (2026-11-09 browser runs: "I want to study NaCl")
         Case(

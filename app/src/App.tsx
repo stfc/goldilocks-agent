@@ -16,7 +16,7 @@ import {
 } from "goldilocks-workbench";
 import "goldilocks-workbench/style.css";
 import { ChatWorkspaces, httpDraftApi } from "./dftDraftSync";
-import { structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
+import { revealFullPageCard, structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
 import { DftReviewCard } from "./components/DftReviewCard";
 import { isDftReview } from "./dftReview";
 import {
@@ -281,7 +281,6 @@ const TOOL_CALL_TO_UI_TOOL = {
   dft_set: "dft-workbench",
   dft_review: "dft-workbench",
   dft_download_bundle: "dft-workbench",
-  dft_magnetic_orderings: "dft-workbench",
 };
 
 // Beyond DFT's own "Code"/"Machine" pickers are purely decorative context
@@ -6424,10 +6423,14 @@ export default function App() {
         .review-card-footer {
           display: flex;
           align-items: center;
-          justify-content: space-between;
+          gap: 8px;
           margin-top: 10px;
           font-size: 12px;
           color: var(--muted);
+        }
+
+        .review-card-footer > span {
+          margin-right: auto;
         }
 
         .user-bubble {
@@ -9861,6 +9864,12 @@ export default function App() {
                                 // panel is usually open already (dft_open_structure
                                 // opened it), so only opening that changed nothing.
                                 onOpen={() => openToolFullPage(getToolById("dft-workbench"))}
+                                // The full page at its Magnetic Orderings card,
+                                // where Run mMACE ranks them (#195).
+                                onRankOrderings={() => {
+                                  openToolFullPage(getToolById("dft-workbench"));
+                                  revealFullPageCard("magnetic-orderings-panel");
+                                }}
                               />
                             </div>
                           </div>

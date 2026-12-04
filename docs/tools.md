@@ -65,15 +65,17 @@ next to Browse files.
 
 **In the chat.** Attach a structure and say "open this in DFT Workbench and
 review it". A card in the chat shows each recommended setting and its source.
-Then, for example:
+For a spin-polarized calculation it also shows the magnetic ordering in use
+(ferromagnetic unless you set another) and the other possible orderings,
+antiferromagnetic (afm-<n>) and ferrimagnetic (fim-<n>)
+([how they are found](https://stfc.github.io/goldilocks-core/science/#magnetic-orderings)).
+Its **Rank orderings** button opens the Magnetic Orderings card, where Run
+mMACE ranks them. Then, for example:
 
 - "do a phonon calculation", "walltime 24 hours", "use cold smearing": the
   chat changes the setting, and the panel shows the change;
 - "what can I change?": it lists the settings and their options;
-- "which magnetic orderings are there?": it lists them, ferromagnetic,
-  antiferromagnetic (afm-<n>) and ferrimagnetic (fim-<n>)
-  ([how they are found](https://stfc.github.io/goldilocks-core/science/#magnetic-orderings)).
-  To rank them, use Run mMACE in the card;
+- "use afm-1": the chat sets the ordering you chose;
 - "generate the input files": the bundle appears under **Files** in the
   message box.
 

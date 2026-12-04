@@ -4,9 +4,9 @@ The tools mirror the panel's own actions, grouped by intent (design doc
 12.5): `dft_open_structure` opens a structure, `dft_settings` reads every
 setting the panel shows, `dft_set` changes any of them (the Calculation
 form's code/task/HPC profile and every override control),
-`dft_review`/`dft_download_bundle` review and generate, and
-`dft_magnetic_orderings` lists magnetic orderings (the chat doesn't rank:
-Junwen, 2026-11-16).
+`dft_review`/`dft_download_bundle` review and generate. A spin-polarized
+review also lists the structure's magnetic orderings (#195); the chat
+doesn't rank them (Junwen, 2026-11-16).
 
 Each works on the chat's own draft, kept on the server (`dft_drafts`,
 `dft_draft.py`), and calls goldilocks-core over HTTP (`core_api.py`). A
@@ -56,6 +56,8 @@ from goldilocks_agent.tools.dft_workbench.review import (
     calculation_of,
     failure_text,
     findings_text,
+    is_spin_polarized,
+    orderings_for_model,
     review_for_model,
     structure_summary,
 )
@@ -162,6 +164,22 @@ async def _commit(
     raise ValueError(UNSETTLED)
 
 
+async def _review(ctx: ToolContext, draft: DftDraft, explain: dict) -> dict:
+    """`explain` for the model, with the structure's magnetic orderings when
+    it is spin-polarized (#195): a small model can't be relied on to ask for
+    them, and an antiferromagnet reviewed as ferromagnetic otherwise looks
+    settled. A non-magnetic review costs no extra core call; a listing core
+    fails leaves the review as it is, with the reason."""
+    review = review_for_model(draft, explain)
+    if not is_spin_polarized(explain):
+        return review
+    try:
+        listing = await ctx.core.magnetic_orderings(structure_request(draft.structure))
+    except CoreFailure as failure:
+        listing = failure
+    return {**review, "magnetic_orderings": orderings_for_model(explain, listing)}
+
+
 def _worth_retrying(failure: CoreFailure) -> bool:
     """Whether the same request can turn out differently: core unreachable,
     failing on its side, or missing an asset. A 4xx refusal is the draft's
@@ -265,7 +283,7 @@ async def dft_set(ctx: ToolContext, *, values: dict) -> dict:
         ) from failure
     if changes:
         candidate = await commit()
-    return {"changed": changed, **review_for_model(candidate, explain)}
+    return {"changed": changed, **(await _review(ctx, candidate, explain))}
 
 
 @_reports_core_failures
@@ -275,7 +293,7 @@ async def dft_review(ctx: ToolContext) -> dict:
     if draft is None or draft.structure is None:
         raise ValueError(NO_STRUCTURE)
     explain = await ctx.core.explain(compute_request(draft, capabilities))
-    return review_for_model(draft, explain)
+    return await _review(ctx, draft, explain)
 
 
 @_reports_core_failures
@@ -305,44 +323,6 @@ async def dft_download_bundle(ctx: ToolContext) -> dict:
     }
 
 
-@_reports_core_failures
-async def dft_magnetic_orderings(ctx: ToolContext) -> dict:
-    capabilities = await _capabilities(ctx)
-    _, draft = await _load(ctx)
-    if draft is None or draft.structure is None:
-        raise ValueError(NO_STRUCTURE)
-    explain = await ctx.core.explain(compute_request(draft, capabilities))
-    # The panel's Magnetic Orderings card shows only for a spin-polarized
-    # calculation.
-    magnetic = explain["records"].get("magnetic") or {}
-    value = magnetic.get("value") if magnetic.get("status") == "resolved" else None
-    if not isinstance(value, dict) or value.get("spin_polarized") is not True:
-        raise ValueError(
-            "This calculation isn't spin-polarized, so DFT Workbench has no "
-            "magnetic orderings for it."
-        )
-    listing = await ctx.core.magnetic_orderings(structure_request(draft.structure))
-    return {
-        "ranked": listing.get("ranked", False),
-        # The candidates' override values stay with core and the panel.
-        "candidates": [
-            {
-                key: candidate.get(key)
-                for key in (
-                    "label",
-                    "formula",
-                    "natoms",
-                    "energy_per_atom_ev",
-                    "status",
-                    "is_recommended",
-                )
-            }
-            for candidate in listing.get("candidates", [])
-        ],
-        "warnings": [w.get("message") for w in listing.get("warnings", [])],
-    }
-
-
 TOOL_SCHEMA: list[dict] = [
     {
         "type": "function",
@@ -351,9 +331,9 @@ TOOL_SCHEMA: list[dict] = [
             "description": (
                 "Open a structure file from this chat, by its name, in DFT "
                 "Workbench, the embedded goldilocks-core panel -- required "
-                "before dft_review, dft_download_bundle or "
-                "dft_magnetic_orderings can be called. Parses and validates the "
-                "structure; no DFT parameters are chosen yet. Returns a "
+                "before dft_review or dft_download_bundle can be called. "
+                "Parses and validates the structure; no DFT parameters are "
+                "chosen yet. Returns a "
                 "summary of the structure (partially occupied sites must be "
                 "ordered before goldilocks-core recommends anything), the "
                 "calculation it opened into (code, task, HPC profile and "
@@ -449,7 +429,16 @@ TOOL_SCHEMA: list[dict] = [
                 "decided it, the warnings, and `blocking`: decisions "
                 "goldilocks-core needs before it can generate input files, "
                 "each with remedies (override patches that resolve it). "
-                "Ask the user before applying a remedy with dft_set."
+                "Ask the user before applying a remedy with dft_set. For a "
+                "spin-polarized calculation it also returns "
+                "magnetic_orderings: the ordering applied (ferromagnetic "
+                "'fm' unless one was set) and the tier that chose it, and "
+                "every candidate goldilocks-core lists for the structure "
+                "(antiferromagnetic afm-<n>, ferrimagnetic fim-<n>), with "
+                "formula and atom count. They aren't ranked: the user ranks "
+                "them with mMACE in DFT Workbench's Magnetic Orderings card. "
+                "To use the candidate the user chose, set its label as "
+                "magnetic_ordering with dft_set."
             ),
             "parameters": {
                 "type": "object",
@@ -484,28 +473,6 @@ TOOL_SCHEMA: list[dict] = [
             },
         },
     },
-    {
-        "type": "function",
-        "function": {
-            "name": "dft_magnetic_orderings",
-            "description": (
-                "List the magnetic orderings goldilocks-core enumerates for "
-                "the open structure (ferromagnetic, plus antiferromagnetic "
-                "afm-<n> and ferrimagnetic fim-<n> candidates in up to twice "
-                "the primitive cell), as DFT Workbench's Magnetic Orderings card "
-                "shows them. Only for a spin-polarized calculation. Returns "
-                "each candidate's label, formula and atom count. The chat "
-                "doesn't rank them: to compare their energies, tell the user "
-                "to run mMACE in the card. To use a candidate the user "
-                "chose, set its label as magnetic_ordering with dft_set."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": False,
-            },
-        },
-    },
 ]
 
 TOOL_DISPATCH: dict[str, Callable[..., Awaitable]] = {
@@ -516,7 +483,6 @@ TOOL_DISPATCH: dict[str, Callable[..., Awaitable]] = {
         dft_set,
         dft_review,
         dft_download_bundle,
-        dft_magnetic_orderings,
     )
 }
 

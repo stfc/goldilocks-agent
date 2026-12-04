@@ -36,6 +36,8 @@ test("open, review and generate from chat, all kept on reload", async ({ page })
   await expect(card).toContainText("48 / 192 Ry");
   await expect(card).toContainText("6 × 6 × 6");
   await expect(card).toContainText("Goldilocks-ML prediction");
+  // Not magnetic: no orderings (#195).
+  await expect(card).not.toContainText("Magnetic ordering");
   // Its button opens the full-page Workbench, every card side by side, with
   // the structure the chat opened.
   await card.getByRole("button", { name: "Open in DFT Workbench" }).click();
@@ -133,4 +135,20 @@ test("a structure the chat opens while the Tools overview shows is open in the W
   await page.getByRole("button", { name: "← Chat" }).click();
   await page.locator(".review-card").first().getByRole("button", { name: "Open in DFT Workbench" }).click();
   await expectStructureOpen(page.locator(".tools-fullpage"));
+});
+
+// #195: a spin-polarized review lists the magnetic orderings core finds for
+// the structure, in the card, and its button opens the Workbench at the card
+// that ranks them with mMACE. bcc Fe: ferromagnetic by default, with one
+// antiferromagnetic candidate.
+test("a magnetic structure's review card lists its orderings and opens the card that ranks them", async ({ page }) => {
+  await openApp(page);
+  await send(page, "Open this structure in DFT Workbench and review it.", [fixture("Fe_bcc.cif")]);
+
+  const card = page.locator(".review-card").last();
+  await expect(card).toContainText("spin-polarized");
+  await expect(card.locator("tr", { hasText: "Magnetic ordering" })).toContainText("fm");
+  await expect(card.locator("tr", { hasText: "Other orderings" })).toContainText("afm-1 (2 atoms)");
+  await card.getByRole("button", { name: "Rank orderings" }).click();
+  await expect(page.locator(".tools-fullpage #magnetic-orderings-panel")).toBeInViewport({ timeout: 60_000 });
 });
