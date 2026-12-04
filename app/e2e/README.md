@@ -40,6 +40,7 @@ HOME is a temporary directory, so:
 |---|---|---|
 | `api.e2e.ts` | no | the pinned core is the one behind the proxy; single-user routes are refused; MLIP Playground's routes are open (they refuse here only because staging doesn't enable MLIP); ranking is a job (submit, cancel), and the old synchronous call is refused |
 | `tools.e2e.ts` | no | All Tools: the web build's tools (MLIP Playground among them), the local version's (AiiDAlab-QE), and Beyond DFT |
+| `composer.e2e.ts` | no | Periodic Table → Search on a new chat shows its result in Find in Databases (database reply stubbed) |
 | `experience.e2e.ts` | request only | the onboarding level travels with each chat request; `/api/preferences` is never called |
 | `settings.e2e.ts` | no | Settings says where a visitor's chat goes (STFC's server, deleted after 24 hours) and links the local version; no API key fields, AiiDA toggle or history search |
 | `dft-draft.e2e.ts` | no | a structure opened and a setting changed in the Workbench come back after a reload, from the chat's draft on the agent server (#142), with nothing in the browser's storage; a structure uploaded to the chat opens from the full page's Structure card (#158) |

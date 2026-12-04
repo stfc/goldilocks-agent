@@ -2245,8 +2245,11 @@ export default function App() {
   const structureMatchResults = dbSearchHistory[dbActiveSearchIndex]?.result ?? null;
   const importedEntries = structureSearchState.importedEntries;
 
-  function updateStructureSearchState(patch) {
-    updateCurrentSession((current) => {
+  // Updates Find in Databases' state in chat `sessionId`, the active chat by
+  // default.
+  function updateStructureSearchState(patch, sessionId = session?.id) {
+    if (!sessionId) return;
+    replaceSession(sessionId, (current) => {
       const prev = current.modeState?.["structure-search"] ?? DEFAULT_STRUCTURE_SEARCH_STATE;
       const next = typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
       return { ...current, modeState: { ...current.modeState, "structure-search": next } };
@@ -2701,10 +2704,16 @@ export default function App() {
   }
 
   function addCurrentChatToProject(projectId) {
-    if (!session || !projectId) return;
-    replaceSession(session.id, (current) => ({ ...current, projectId }));
+    if (!projectId) return;
     setActiveProjectId(projectId);
     setAddToProjectOpen(false);
+    // A new chat doesn't exist until its first message or upload: it joins
+    // the project then, like one started with newChat(projectId) (#193).
+    if (!session) {
+      setDraftProjectId(projectId);
+      return;
+    }
+    replaceSession(session.id, (current) => ({ ...current, projectId }));
     // Fire-and-forget: the chat's own local state already reflects the move,
     // and the next /api/chat turn would re-derive it anyway (design doc 16 --
     // the index is a queryable mirror, not a second source of truth).
@@ -2855,14 +2864,10 @@ export default function App() {
     if (file) readFile(file);
   }
 
+  // Opens `tool` in the active chat, creating the chat first on a new one.
+  // Returns that chat's id.
   function activateTool(tool) {
-    let targetId = session?.id ?? null;
-    if (!targetId) {
-      const newSession = createSession(draftProjectId);
-      setSessions((prev) => [newSession, ...prev]);
-      setActiveId(newSession.id);
-      targetId = newSession.id;
-    }
+    const targetId = ensureSession().id;
     replaceSession(targetId, (current) => ({
       ...current,
       tool: tool.id,
@@ -2881,6 +2886,7 @@ export default function App() {
     setShowStructureViewer(false);
     setShowFilesPanel(false);
     inputRef.current?.focus();
+    return targetId;
   }
 
   function clearTool() {
@@ -3144,14 +3150,15 @@ export default function App() {
 
   async function handleFormulaSearch() {
     const formula = pickerFormulaStr(pickerElements).replace(/\s+/g, "");
-    if (!formula || !session) return;
+    if (!formula) return;
 
-    const tool = TOOLS.find((m) => m.id === "structure-search");
-    activateTool(tool);
-    updateStructureSearchState({ queryMode: "formula", formula });
+    // On a new chat this creates it (#193). The search state goes to the
+    // returned chat by id: `session` is still null until React re-renders.
+    const targetId = activateTool(TOOLS.find((m) => m.id === "structure-search"));
+    updateStructureSearchState({ queryMode: "formula", formula }, targetId);
     setPickerElements({});
 
-    await runStructureSearch(session.id, formula, []);
+    await runStructureSearch(targetId, formula, []);
   }
 
   function updateTheme(nextTheme) {
