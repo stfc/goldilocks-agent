@@ -116,6 +116,46 @@ test("the chat sets a value the user gives, in the panel too", async ({ page }) 
   await expect(workbench.getByLabel(/walltime/i)).toHaveValue("24");
 });
 
+// #196: a setting the user changes in the Workbench itself reaches the
+// model with their next message, as a note ahead of it, which the message
+// shows collapsed, also after a reload. Checks the note the server stored
+// with the message, not what the model replied. Only the task changed: a
+// note listing more would be the panel and the chat disagreeing about the
+// draft the chat's tools saved.
+test("a task the user changes in the Workbench goes to the chat with their next message", async ({ page }) => {
+  const threads = new Set<string>();
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/chat") threads.add(request.postDataJSON().thread_id);
+  });
+  await openApp(page);
+  await send(page, "Open this structure in DFT Workbench and review it.", [fixture("Si.cif")]);
+  await page.locator(".review-card").first().getByRole("button", { name: "Open in DFT Workbench" }).click();
+  const workbench = page.locator(".tools-fullpage");
+  await expectStructureOpen(workbench);
+  await workbench.getByLabel("Task", { exact: true }).selectOption("band");
+  await page.getByRole("button", { name: "← Chat" }).click();
+
+  await send(page, "Which task is set now?");
+
+  expect(threads.size).toBe(1);
+  const [thread] = threads;
+  const history = await (await page.request.get(`/api/chat/${thread}`)).json();
+  const users = history.messages.filter((m: { role: string }) => m.role === "user");
+  expect(users[0].tools_note).toBeUndefined();
+  expect(users.at(-1).display).toBe("Which task is set now?");
+  expect(users.at(-1).tools_note).toMatch(/\nDFT Workbench:\n- task: scf_single_point → band$/);
+  expect(users.at(-1).content).toBe(`${users.at(-1).tools_note}\n\nWhich task is set now?`);
+
+  for (const when of ["live", "after a reload"]) {
+    if (when === "after a reload") await page.reload();
+    const note = page.locator(".message-row", { hasText: "Which task is set now?" }).locator(".tools-note");
+    await expect(note, when).toHaveCount(1);
+    await expect(note, when).not.toHaveAttribute("open");
+    await note.locator("summary").click();
+    await expect(note, when).toContainText("task: scf_single_point → band");
+  }
+});
+
 // #194: the chat opened a structure while its Workbench wasn't on screen,
 // here because the Tools overview replaced the chat. The page dropped the
 // change, and Open in DFT Workbench showed an empty Workbench until a reload.

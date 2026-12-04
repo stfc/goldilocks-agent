@@ -57,6 +57,7 @@ from goldilocks_agent.graph import build_graph, open_checkpointer
 from goldilocks_agent.tools import (
     MLIP_PLAYGROUND_TOOLS,
     mlip_playground,
+    note as tools_note,
     structure_search,
 )
 from goldilocks_agent.tools.context import AgentServices
@@ -287,6 +288,7 @@ async def _stream_reply(
     experience_level: str | None,
     *,
     message: dict | None = None,
+    note: str | None = None,
     resume: dict | None = None,
 ) -> AsyncIterator[str]:
     config = {
@@ -305,6 +307,10 @@ async def _stream_reply(
     graph_input = (
         Command(resume=resume) if resume is not None else {"messages": [message]}
     )
+    if note:
+        # The bubble shows the note the message carries at once (#196).
+        frame = {"type": "tools_note", "note": note}
+        yield f"event: tools_note\ndata: {json.dumps(frame)}\n\n"
     global _active_chat_requests
     _active_chat_requests += 1
     try:
@@ -382,13 +388,20 @@ async def chat(request: ChatRequest) -> StreamingResponse:
             title=request.title or fallback_title or "New chat",
             project_id=request.project_id,
         )
+    # What the user changed in the Tools since the model's last turn goes
+    # ahead of their text (#196).
+    message = request.message.model_dump(exclude_none=True)
+    note = await tools_note.take(app.state.store, request.thread_id)
+    if note:
+        message = tools_note.with_note(message, note)
     return StreamingResponse(
         _stream_reply(
             app.state.graph,
             request.thread_id,
             request.model_id,
             _experience_level_for(request),
-            message=request.message.model_dump(exclude_none=True),
+            message=message,
+            note=note,
         ),
         media_type="text/event-stream",
     )
@@ -458,13 +471,14 @@ async def download_dft_bundle(thread_id: str, filename: str) -> FileResponse:
 
 def _history_entry(message) -> dict:
     """`message` in OpenAI format, with the `display` text the user's chat
-    bubble showed when it was sent, if it had one, and the structure file a
-    tool call added to the chat (its artifact's `file`, #160), which the
-    browser lists among the chat's structures."""
+    bubble showed when it was sent, if it had one, the note of Tools changes
+    it carried (`tools_note`, #196), and the structure file a tool call
+    added to the chat (its artifact's `file`, #160), which the browser lists
+    among the chat's structures."""
     entry = convert_to_openai_messages(message)
-    display = message.additional_kwargs.get("display")
-    if display:
-        entry["display"] = display
+    for key in ("display", "tools_note"):
+        if message.additional_kwargs.get(key):
+            entry[key] = message.additional_kwargs[key]
     artifact = getattr(message, "artifact", None)
     if isinstance(artifact, dict) and isinstance(artifact.get("file"), dict):
         entry["file"] = artifact["file"]

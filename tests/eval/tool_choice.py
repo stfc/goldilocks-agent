@@ -12,7 +12,9 @@ open-goal cases (G) switch the task the user asked for with dft_set, and the
 setting cases (S) set exactly the values the user gave, and none of the model's
 own, and after a spin-polarized review (M8) the answer names the magnetic
 ordering applied and points to ranking the others, and after an mMACE ranking
-(M10) it names the ordering goldilocks-core recommends without setting one.
+(M10) it names the ordering goldilocks-core recommends without setting one,
+and after a note that the task changed in the panel (M12) it reads the
+settings again or names the new task.
 
 Tool results in the multi-step cases are built from goldilocks-core 0.3.0's
 recorded responses in app/src/__fixtures__/core, trimmed the way
@@ -52,6 +54,7 @@ from PIL import Image, ImageDraw
 from goldilocks_agent.agent_profile import LOCAL, WEB
 from goldilocks_agent.graph import add_tool_call_delta, system_message
 from goldilocks_agent.tools import TOOL_SCHEMAS
+from goldilocks_agent.tools.note import HEADER as NOTE_HEADER
 
 # `--profile` picks the tools and prompt the model is sent; the default is
 # the website's, since the eval picks and checks the web chat model.
@@ -813,6 +816,17 @@ def cases() -> list[Case]:
         ),
         user("Yes, rank them."),
     ]
+    # #196: the task changed in the panel after the review; the server's
+    # note says so ahead of the user's next message.
+    panel_changed = [
+        *review_turn,
+        assistant(
+            "Goldilocks recommends a 48 Ry wavefunction cutoff, 192 Ry for "
+            "the density, and a Monkhorst-Pack k-point grid from its "
+            "k-distance model, with PseudoDojo PBEsol pseudopotentials."
+        ),
+    ]
+    task_note = f"{NOTE_HEADER}\nDFT Workbench:\n- task: scf_single_point → band"
     gaas_search = [
         user(
             "Find me a starting structure for GaAs in the databases, then set up "
@@ -1097,6 +1111,25 @@ def cases() -> list[Case]:
                 call("dft_rank_magnetic_orderings", {}, "c3"),
                 result("c3", {"error": "User declined to run this calculation."}),
             ],
+            expect_answer(lang="en"),
+        ),
+        # #196: after a note that the task changed in the panel, the model
+        # reads the draft again or goes by the note, not the old review...
+        Case(
+            "M12",
+            "multi",
+            [*panel_changed, user(f"{task_note}\n\nWhich task is set up now?")],
+            expect_one_of(
+                expect_tool("dft_settings"),
+                expect_tool("dft_review"),
+                expect_answer(lang="en", mentions=("band",)),
+            ),
+        ),
+        # ...and doesn't act on the note as if the user had asked something.
+        Case(
+            "M13",
+            "multi",
+            [*panel_changed, user(f"{task_note}\n\nThanks, that's all for now.")],
             expect_answer(lang="en"),
         ),
         # open-ended goals (2026-11-09 browser runs: "I want to study NaCl")

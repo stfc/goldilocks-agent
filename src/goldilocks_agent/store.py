@@ -5,7 +5,8 @@ its storage format isn't queryable, so the sidebar (list, group by project,
 search) needs its own tables keyed by the same `thread_id`. This module
 owns two of the six: `projects` and `conversations`. It also keeps each chat's
 DFT Workbench draft (`dft_drafts`, see `dft_draft.py`), which the panel
-rewrites on every settings change -- too often for graph state. The other four
+rewrites on every settings change -- too often for graph state -- and the
+form of it the chat model last saw (`dft_drafts_seen`, #196). The other four
 (`structures`, `bundles`, `values`, `llm_calls`) land once a tool actually
 produces something to record -- no point creating empty tables early.
 
@@ -70,6 +71,14 @@ CREATE TABLE IF NOT EXISTS dft_drafts (
     revision INTEGER NOT NULL,
     draft TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+
+-- The form of each chat's draft the chat model last saw (#196,
+-- tools/dft_workbench/note.py), as JSON: the next turn's note says what
+-- changed since.
+CREATE TABLE IF NOT EXISTS dft_drafts_seen (
+    thread_id TEXT PRIMARY KEY,
+    draft TEXT NOT NULL
 );
 """
 
@@ -243,6 +252,30 @@ async def put_dft_draft(
     return cursor.rowcount == 1, await get_dft_draft(db, thread_id)
 
 
+async def get_dft_draft_seen(db: aiosqlite.Connection, thread_id: str) -> dict | None:
+    """The form of `thread_id`'s draft the chat model last saw, or None."""
+    cursor = await db.execute(
+        "SELECT draft FROM dft_drafts_seen WHERE thread_id = ?", (thread_id,)
+    )
+    row = await cursor.fetchone()
+    return None if row is None else json.loads(row[0])
+
+
+async def put_dft_draft_seen(
+    db: aiosqlite.Connection, thread_id: str, seen: dict
+) -> None:
+    """Records `seen` as the form of `thread_id`'s draft the chat model has
+    seen."""
+    await db.execute(
+        "INSERT INTO dft_drafts_seen (thread_id, draft) VALUES (?, ?) "
+        "ON CONFLICT(thread_id) DO UPDATE SET draft = excluded.draft",
+        (thread_id, json.dumps(seen)),
+    )
+    await db.commit()
+
+
 async def delete_dft_draft(db: aiosqlite.Connection, thread_id: str) -> None:
+    """Deletes `thread_id`'s draft and the form of it the model saw."""
     await db.execute("DELETE FROM dft_drafts WHERE thread_id = ?", (thread_id,))
+    await db.execute("DELETE FROM dft_drafts_seen WHERE thread_id = ?", (thread_id,))
     await db.commit()

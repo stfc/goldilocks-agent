@@ -87,6 +87,12 @@ goldilocks-core, never from the model.
 [How settings are chosen](https://stfc.github.io/goldilocks-core/science/)
 explains goldilocks-core's choices.
 
+What you change in the panel yourself (a structure, the task, a setting)
+reaches the chat with your next message: the chat tells the assistant what
+changed since its last reply. That message then shows a collapsed line,
+"Your changes in the Tools, sent with this message"; open it to read exactly
+what the assistant was told.
+
 **Where.** Both.
 
 ## Post Analysis
