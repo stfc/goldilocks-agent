@@ -3,8 +3,16 @@
 // Checks what the tools leave behind -- the review card's core values (#74)
 // and its button, the bundle under Generated Files (#94) -- not what the
 // model says.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { fixture, openApp, openGeneratedFiles, send } from "./helpers";
+
+// The full-page Workbench has a structure open: its Task control is enabled
+// and the Structure card's empty state is gone. Not its file name alone: the
+// card's "From this chat" list names the chat's files either way.
+async function expectStructureOpen(workbench: Locator): Promise<void> {
+  await expect(workbench.getByLabel("Task", { exact: true })).toBeEnabled({ timeout: 60_000 });
+  await expect(workbench.getByText("No structure selected")).toHaveCount(0);
+}
 
 test("open, review and generate from chat, all kept on reload", async ({ page }) => {
   const inspected: { structure_name: string }[] = [];
@@ -28,10 +36,12 @@ test("open, review and generate from chat, all kept on reload", async ({ page })
   await expect(card).toContainText("48 / 192 Ry");
   await expect(card).toContainText("6 × 6 × 6");
   await expect(card).toContainText("Goldilocks-ML prediction");
-  // Its button opens the full-page Workbench, every card side by side.
+  // Its button opens the full-page Workbench, every card side by side, with
+  // the structure the chat opened.
   await card.getByRole("button", { name: "Open in DFT Workbench" }).click();
   await expect(page.locator(".tools-fullpage")).toBeVisible();
   await expect(page.locator(".tools-fullpage #advisors-panel")).toBeVisible();
+  await expectStructureOpen(page.locator(".tools-fullpage"));
   await page.getByRole("button", { name: "← Chat" }).click();
   await expect(bundleCard.first()).toBeVisible();
 
@@ -102,4 +112,25 @@ test("the chat sets a value the user gives, in the panel too", async ({ page }) 
   const workbench = page.locator(".tools-fullpage");
   await workbench.getByRole("button", { name: /^Job/ }).click();
   await expect(workbench.getByLabel(/walltime/i)).toHaveValue("24");
+});
+
+// #194: the chat opened a structure while its Workbench wasn't on screen,
+// here because the Tools overview replaced the chat. The page dropped the
+// change, and Open in DFT Workbench showed an empty Workbench until a reload.
+test("a structure the chat opens while the Tools overview shows is open in the Workbench", async ({ page }) => {
+  await openApp(page);
+  await page.locator(".composer-input-row input[type=file]").setInputFiles(fixture("Si.cif"));
+  await page.locator(".composer-text textarea").fill("Open this structure in DFT Workbench and review it.");
+  const turn = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/chat", {
+    timeout: 9 * 60_000,
+  });
+  await page.locator("button.send-btn:not(.stop-btn)").click();
+  // The overview replaces the chat and its Stop button, so this waits for
+  // the reply's stream to end instead of using `send`.
+  await page.getByTitle("Expand all tools").click();
+  await (await turn).finished();
+
+  await page.getByRole("button", { name: "← Chat" }).click();
+  await page.locator(".review-card").first().getByRole("button", { name: "Open in DFT Workbench" }).click();
+  await expectStructureOpen(page.locator(".tools-fullpage"));
 });

@@ -312,6 +312,49 @@ describe("ChatWorkspaces", () => {
     expect(server.puts[0]).toMatchObject({ chatId: "a", baseRevision: 5 });
   });
 
+  it("replays a committed draft into a workspace nothing has started (#194)", async () => {
+    // A new chat: no server draft yet, and its Workbench not on screen (the
+    // Tools overview open, or another chat showing), so nothing mounted
+    // goldilocks-workbench's WorkspaceProvider to start it.
+    const server = fakeServer();
+    const workspaces = chats(server);
+    const workspace = workspaces.workspaceFor("a");
+    await workspaces.ready("a");
+    expect(workspace.getSnapshot().capabilities).toBeNull();
+
+    const committed = siDraft(1, { task: "phonon" });
+    server.drafts.set("a", committed);
+    await workspaces.applyServerDraft("a", committed);
+
+    expect(workspace.getSnapshot().structureInput).toEqual(committed.structure);
+    expect(draftFields(workspace.getSnapshot())).toMatchObject({ task: "phonon", overrides: { walltime_h: 24 } });
+    // ...and a panel edit then saves from the committed revision.
+    await workspace.dispatch({ type: "draft.patch", task: "band" });
+    await workspaces.flush("a");
+    expect(server.puts).toEqual([expect.objectContaining({ baseRevision: 1 })]);
+  });
+
+  it("keeps a committed draft it couldn't replay, and replays it once the workspace starts", async () => {
+    const server = fakeServer();
+    let coreError: string | null = "goldilocks-core failed to start";
+    const workspaces = chats(server, fakeCore(), async () => coreError);
+    const workspace = workspaces.workspaceFor("a");
+    await workspaces.ready("a");
+
+    const committed = siDraft(1, { task: "phonon" });
+    server.drafts.set("a", committed);
+    await workspaces.applyServerDraft("a", committed);
+    expect(workspace.getSnapshot().structureInput).toBeNull();
+
+    // Core comes back, and the panel mounts and starts the workspace.
+    coreError = null;
+    await workspace.dispatch({ type: "workspace.start" });
+
+    await expect.poll(() => workspace.getSnapshot().structureInput).toEqual(committed.structure);
+    expect(draftFields(workspace.getSnapshot())).toMatchObject({ task: "phonon" });
+    expect(server.puts).toEqual([]);
+  });
+
   it("leaves alone a server draft it already has", async () => {
     const server = fakeServer({ a: siDraft(4) });
     const workspaces = chats(server);
