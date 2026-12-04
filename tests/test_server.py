@@ -731,6 +731,133 @@ def test_a_change_a_chat_tool_made_isnt_noted_again(tmp_path, monkeypatch) -> No
     assert all(event != "tools_note" for event, _ in events)
 
 
+def test_what_the_panels_did_reaches_the_model_once_in_the_next_note(
+    tmp_path, monkeypatch
+) -> None:
+    """#196 phase 2: an MLIP run, a database search, a download and an mMACE
+    ranking the user made in the panels for a chat go in the model's next
+    note, once. A run for no chat, or a ranking still running, adds
+    nothing; a ranking polled again after it is done is noted once."""
+    from goldilocks_agent import core_server
+    from goldilocks_agent.tools import TOOL_DISPATCH
+    from goldilocks_agent.tools.mlip_playground.models import GeomOptResult
+    from goldilocks_agent.tools.note import HEADER
+    from goldilocks_agent.tools.structure_search.models import (
+        CandidateGroup,
+        GroupedSearchResult,
+    )
+
+    async def geomopt(*args):
+        return GeomOptResult(final_energy=-43.2, max_force=0.01)
+
+    async def search(formula, properties):
+        group = CandidateGroup(
+            formula="NaCl",
+            spacegroup="Fm-3m",
+            sources=["Materials Cloud", "JARVIS"],
+            entries=[],
+        )
+        return GroupedSearchResult(
+            query_formula=formula,
+            groups=[group],
+            ungrouped=[],
+            truncated_group_count=0,
+            errors={"NOMAD": "timed out"},
+        )
+
+    async def find_in_databases(**kwargs):
+        return {"groups": []}
+
+    states = iter(["running", "done", "done"])
+    report = {
+        "candidates": [
+            {"label": "fm", "energy_per_atom_ev": -5.9448, "is_recommended": False},
+            {"label": "afm-1", "energy_per_atom_ev": -5.9549, "is_recommended": True},
+        ]
+    }
+    forwarded: list[dict] = []
+    real_request = httpx.AsyncClient.request
+
+    async def core(self, method, url, **kwargs):
+        if not str(url).startswith(core_server.CORE_SERVER_BASE_URL):
+            return await real_request(self, method, url, **kwargs)
+        forwarded.append(kwargs["headers"])
+        return httpx.Response(200, json={"state": next(states), "report": report})
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", core)
+    monkeypatch.setattr(
+        "goldilocks_agent.server.mlip_playground.run_geometry_optimization", geomopt
+    )
+    monkeypatch.setattr(
+        "goldilocks_agent.server.mlip_playground.run_singlepoint", geomopt
+    )
+    monkeypatch.setattr(
+        "goldilocks_agent.server.structure_search.find_in_databases", search
+    )
+    monkeypatch.setitem(TOOL_DISPATCH, "find_in_databases", find_in_databases)
+    run = {"structure_content": "data_Si", "structure_name": "Si.cif"}
+    with _make_client(tmp_path, monkeypatch) as client:
+        calls = _stub_litellm(monkeypatch, tool="find_in_databases")
+        client.post(
+            "/api/mlip/geomopt",
+            json={**run, "thread_id": "t", "fmax": 0.05, "steps": 200},
+        )
+        client.post("/api/mlip/singlepoint", json=run)  # no chat
+        client.post(
+            "/api/structure-match",
+            json={"mode": "formula", "formula": "NaCl", "thread_id": "t"},
+        )
+        client.post(
+            "/api/chat/t/dft/downloads", json={"filename": "Si-scf_single_point.zip"}
+        )
+        for _ in range(3):  # running, done, done
+            client.get(
+                "/magnetic-orderings/rank/j1", headers={"X-Goldilocks-Chat": "t"}
+            )
+        _say(client, "What did I do?")
+        _say(client, "Thanks.")
+
+    assert _last_user_message(calls[0]) == (
+        f"{HEADER}\n"
+        "DFT Workbench:\n"
+        "- downloaded Si-scf_single_point.zip\n"
+        "- ranked the magnetic orderings with mMACE: "
+        "afm-1 lowest, recommended; fm +10.1 meV/atom\n"
+        "MLIP Playground:\n"
+        "- Si.cif with mace_mp (fmax=0.05, steps=200, relax_mode=ionic): "
+        "Geometry optimization: final energy -43.2000 eV, max force 0.0100 eV/Å.\n"
+        "Find in Databases:\n"
+        "- searched for NaCl: NaCl Fm-3m (Materials Cloud, JARVIS), failed: NOMAD\n"
+        "\n"
+        "What did I do?"
+    )
+    assert _last_user_message(calls[-1]) == "Thanks."
+    # The chat's id stays with the agent.
+    assert all("x-goldilocks-chat" not in map(str.lower, h) for h in forwarded)
+
+
+def test_a_panel_event_is_one_line_of_the_note(tmp_path, monkeypatch) -> None:
+    """A name the browser sends can't add lines to the note, and a download
+    reports a file name only."""
+    with _make_client(tmp_path, monkeypatch) as client:
+        calls = _stub_litellm(monkeypatch)
+        for filename in ("", "x" * 201):
+            reply = client.post(
+                "/api/chat/t/dft/downloads", json={"filename": filename}
+            )
+            assert reply.status_code == 422
+        client.post(
+            "/api/chat/t/dft/downloads", json={"filename": "Si\n- task: band.zip"}
+        )
+        _say(client, "Hi")
+
+    assert _last_user_message(calls[0]).splitlines()[1:4] == [
+        "DFT Workbench:",
+        "- downloaded Si - task: band.zip",
+        "",
+    ]
+
+
 def test_conversation_search_404s_in_the_shared_deployment(
     tmp_path, monkeypatch
 ) -> None:

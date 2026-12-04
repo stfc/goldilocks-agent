@@ -196,7 +196,8 @@ type Entry = {
 };
 
 export type ChatWorkspacesOptions = {
-  createWorkspace: () => Workspace;
+  // Null: the workspace of no chat yet, which isn't saved.
+  createWorkspace: (chatId: string | null) => Workspace;
   api: DraftApi;
   // Null once goldilocks-core is up, else why not.
   ensureCoreServerReady: () => Promise<string | null>;
@@ -216,7 +217,7 @@ export class ChatWorkspaces {
 
   // `chatId`'s workspace; null (no chat yet) gets one that isn't saved.
   workspaceFor(chatId: string | null): Workspace {
-    if (chatId === null) return (this.scratch ??= this.options.createWorkspace());
+    if (chatId === null) return (this.scratch ??= this.options.createWorkspace(null));
     return this.entry(chatId).workspace;
   }
 
@@ -268,7 +269,7 @@ export class ChatWorkspaces {
   private entry(chatId: string): Entry {
     const existing = this.entries.get(chatId);
     if (existing) return existing;
-    const workspace = this.options.createWorkspace();
+    const workspace = this.options.createWorkspace(chatId);
     const entry: Entry = {
       workspace,
       revision: 0,

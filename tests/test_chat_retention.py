@@ -73,6 +73,28 @@ def test_a_used_chat_is_kept_however_old_its_start(tmp_path, monkeypatch):
     assert threads == {"long-running"}
 
 
+def test_an_idle_chats_draft_and_panel_events_go_with_it(tmp_path, monkeypatch):
+    """#196: the draft the model saw and what the panels recorded for its
+    next note are deleted with the chat."""
+    _use_db(tmp_path, monkeypatch)
+    draft = {"code": "quantum_espresso", "task": "scf_single_point"}
+
+    async def scenario():
+        async with open_checkpointer() as saver, store.open_store() as db:
+            await store.record_chat_activity(db, {"old": (NOW - 3 * DAY).isoformat()})
+            await store.put_dft_draft(db, "old", draft, 0)
+            await store.put_dft_draft_seen(db, "old", draft)
+            await store.add_tool_note_event(db, "old", "mlip_playground", "a run")
+            await chat_retention.delete_idle_threads(saver, db, DAY, NOW)
+            return (
+                await store.get_dft_draft(db, "old"),
+                await store.get_dft_draft_seen(db, "old"),
+                await store.take_tool_note_events(db, "old"),
+            )
+
+    assert asyncio.run(scenario()) == (None, None, [])
+
+
 def _chat(client, thread_id: str) -> None:
     response = client.post(
         "/api/chat",
@@ -110,3 +132,16 @@ def test_local_build_records_no_chat_activity(tmp_path, monkeypatch):
     with TestClient(app) as client:
         _chat(client, "my-chat")
     assert _activity(db_path) == []
+
+
+def test_shared_deployment_counts_a_panel_event_as_activity(tmp_path, monkeypatch):
+    """#196: a chat used only in a panel is still deleted when left idle."""
+    db_path = _use_db(tmp_path, monkeypatch)
+    monkeypatch.setenv("GOLDILOCKS_AGENT_SHARED_DEPLOYMENT", "1")
+    from fastapi.testclient import TestClient
+
+    from goldilocks_agent.server import app
+
+    with TestClient(app) as client:
+        client.post("/api/chat/panel-tab/dft/downloads", json={"filename": "Si.zip"})
+    assert _activity(db_path) == ["panel-tab"]

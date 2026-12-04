@@ -7,6 +7,11 @@ doesn't see it. Each chat keeps the form of the draft the model last saw
 tool saves the draft: `dft_open_structure` and `dft_set` return the draft's
 calculation, so the model has seen it then. A panel edit made after that,
 between turns or while a reply streams, goes in the next turn's note.
+
+What the panel does besides editing the draft reaches the note as events
+(`tool_note_events`): a download (the panel's own Download, which reuses
+the preview it already fetched, so only the browser sees it) and an mMACE
+ranking (seen by the server's proxy to core).
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from __future__ import annotations
 import json
 
 from goldilocks_agent.dft_draft import StructureInput, structure_key
+from goldilocks_agent.tools.dft_workbench import ranking
 
 _FIELDS = (("code", "code"), ("task", "task"), ("hpc", "HPC profile"))
 
@@ -82,3 +88,29 @@ def changes(seen: dict | None, current: dict) -> list[str]:
             was, now = _override(old.get(key)), _override(new.get(key))
             lines.append(f"{key}: {was} → {now}")
     return lines
+
+
+def download_line(filename: str) -> str:
+    """A file the user downloaded from the panel."""
+    return f"downloaded {filename}"
+
+
+def ranking_line(report: dict, structure_name: str | None) -> str:
+    """An mMACE ranking the panel ran: each candidate, lowest energy first,
+    how far above the lowest it is, and goldilocks-core's recommendation."""
+
+    def candidate(row: dict) -> str:
+        relative = row["relative_mev_per_atom"]
+        if relative is None:
+            energy = row["status"] if row["status"] not in (None, "ok") else "no energy"
+        else:
+            energy = "lowest" if relative == 0 else f"+{relative} meV/atom"
+        return f"{row['label']} {energy}" + (
+            ", recommended" if row["is_recommended"] else ""
+        )
+
+    rows = ranking.ranking_for_model(None, report)["candidates"]
+    ranked = f" of {structure_name}" if structure_name else ""
+    return f"ranked the magnetic orderings{ranked} with mMACE: " + "; ".join(
+        candidate(row) for row in rows
+    )

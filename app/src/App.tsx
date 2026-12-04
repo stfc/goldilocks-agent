@@ -18,7 +18,7 @@ import "goldilocks-workbench/style.css";
 import { ChatWorkspaces, httpDraftApi } from "./dftDraftSync";
 import { isDftRanking } from "./dftRanking";
 import { readTabChats, tabChatsToKeep, type TabChat } from "./tabChats";
-import { structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
+import { chatArchiveSink, chatCoreFetch, structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
 import { DftRankingCard } from "./components/DftRankingCard";
 import { DftReviewCard } from "./components/DftReviewCard";
 import { ToolsNote } from "./components/ToolsNote";
@@ -2093,7 +2093,11 @@ export default function App() {
   const chatWorkspaces = useMemo(
     () =>
       new ChatWorkspaces({
-        createWorkspace: () => createCoreWorkspace(new HttpCoreClient()),
+        // Each chat's Workbench names its chat to the agent server (#196).
+        createWorkspace: (chatId) =>
+          chatId === null
+            ? createCoreWorkspace(new HttpCoreClient())
+            : createCoreWorkspace(new HttpCoreClient("", chatCoreFetch(chatId)), chatArchiveSink(chatId)),
         api: httpDraftApi(),
         ensureCoreServerReady: () => ensureCoreServerReady(CORE_SERVER_RESTORE_WAIT_MS),
       }),
@@ -3044,6 +3048,8 @@ export default function App() {
     const struct = chatStructures[mlipStructIdx];
     if (!struct && mlipCalcType !== "neb") return;
 
+    // The chat the run belongs to, for its model's next note (#196).
+    const threadId = session?.id ?? null;
     setMlipCalcLoading(true);
     try {
       let endpoint, body;
@@ -3073,7 +3079,7 @@ export default function App() {
       const resp = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, thread_id: threadId }),
       });
       // MLIP endpoint responses are heterogeneous per calc type (singlepoint
       // vs geomopt vs phonons vs eos vs neb each return a different `raw`
@@ -3173,6 +3179,8 @@ export default function App() {
           mode: "formula",
           formula,
           properties: properties?.length ? properties : null,
+          // For the chat model's note of what the user did here (#196).
+          thread_id: sessionId,
         }),
       });
       if (!resp.ok) {
@@ -3784,8 +3792,8 @@ export default function App() {
           continue;
         }
         if (currentEventType === "tools_note") {
-          // What the user changed in the Tools, which the server put ahead
-          // of the message just sent for the model (#196): shown on it.
+          // What the user did in the Tools, which the server put ahead of
+          // the message just sent for the model (#196): shown on it.
           try {
             const { note } = JSON.parse(data);
             replaceSession(targetSessionId, (current) => {

@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import convert_to_openai_messages
 from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from goldilocks_agent import chat_retention, core_server, store
 from goldilocks_agent.agent_profile import current_profile
@@ -61,13 +61,14 @@ from goldilocks_agent.tools import (
     structure_search,
 )
 from goldilocks_agent.tools.context import AgentServices
-from goldilocks_agent.tools.dft_workbench import bundles
+from goldilocks_agent.tools.dft_workbench import bundles, note as dft_note
 from goldilocks_agent.tools.mlip_playground import (
     environment as mlip_environment,
     limits as mlip_limits,
+    note as mlip_note,
     workers as mlip_workers,
 )
-from goldilocks_agent.tools.structure_search import jarvis_cache
+from goldilocks_agent.tools.structure_search import jarvis_cache, note as search_note
 
 logger = logging.getLogger(__name__)
 
@@ -191,12 +192,16 @@ class PreferencesUpdate(BaseModel):
 
 
 class MlipSinglePointRequest(BaseModel):
+    # The chat the panel run belongs to, for the model's next note (#196).
+    thread_id: str | None = None
     structure_content: str
     structure_name: str
     arch: str = "mace_mp"
 
 
 class MlipGeomOptRequest(BaseModel):
+    # The chat the panel run belongs to, for the model's next note (#196).
+    thread_id: str | None = None
     structure_content: str
     structure_name: str
     arch: str = "mace_mp"
@@ -206,6 +211,8 @@ class MlipGeomOptRequest(BaseModel):
 
 
 class MlipEosRequest(BaseModel):
+    # The chat the panel run belongs to, for the model's next note (#196).
+    thread_id: str | None = None
     structure_content: str
     structure_name: str
     arch: str = "mace_mp"
@@ -215,6 +222,8 @@ class MlipEosRequest(BaseModel):
 
 
 class MlipNebRequest(BaseModel):
+    # The chat the panel run belongs to, for the model's next note (#196).
+    thread_id: str | None = None
     init_structure_content: str
     init_structure_name: str
     final_structure_content: str
@@ -225,6 +234,8 @@ class MlipNebRequest(BaseModel):
 
 
 class MlipPhononsRequest(BaseModel):
+    # The chat the panel run belongs to, for the model's next note (#196).
+    thread_id: str | None = None
     structure_content: str
     structure_name: str
     arch: str = "mace_mp"
@@ -234,6 +245,8 @@ class MlipPhononsRequest(BaseModel):
 
 class StructureMatchRequest(BaseModel):
     mode: str  # "file" | "formula"
+    # The chat the panel search belongs to, for the model's next note (#196).
+    thread_id: str | None = None
     formula: str | None = None
     # Matches the search panel's property filter chips -- same enum
     # (`tools/structure_search/tool.py`'s TOOL_SCHEMA) the LLM tool uses,
@@ -242,6 +255,12 @@ class StructureMatchRequest(BaseModel):
     # "file" mode fields, accepted but not yet actionable -- see the 501 below.
     structure_content: str | None = None
     structure_name: str | None = None
+
+
+class DftDownload(BaseModel):
+    """A file the user downloaded from DFT Workbench's panel (#196)."""
+
+    filename: str = Field(min_length=1, max_length=200)
 
 
 _active_chat_requests = 0
@@ -469,6 +488,17 @@ async def download_dft_bundle(thread_id: str, filename: str) -> FileResponse:
     return FileResponse(path, media_type="application/zip", filename=filename)
 
 
+@app.post("/api/chat/{thread_id}/dft/downloads")
+async def note_dft_download(thread_id: str, download: DftDownload) -> dict:
+    """The browser reports a file the user downloaded from DFT Workbench's
+    panel, for the chat model's next note (#196). Only the browser sees it:
+    the panel's Download saves the preview it already fetched."""
+    await _note_panel_event(
+        thread_id, "dft_workbench", dft_note.download_line(download.filename)
+    )
+    return {"ok": True}
+
+
 def _history_entry(message) -> dict:
     """`message` in OpenAI format, with the `display` text the user's chat
     bubble showed when it was sent, if it had one, the note of Tools changes
@@ -627,6 +657,7 @@ async def delete_conversation(conversation_id: str) -> dict:
         raise HTTPException(status_code=500, detail="checkpointer not configured")
     await store.delete_conversation(app.state.store, conversation_id)
     await store.delete_dft_draft(app.state.store, conversation_id)
+    await store.delete_tool_note_events(app.state.store, conversation_id)
     bundles.delete_bundles(conversation_id)
     await checkpointer.adelete_thread(conversation_id)
     return {"ok": True}
@@ -653,11 +684,17 @@ async def structure_match(
     if not request.formula:
         raise HTTPException(status_code=400, detail="formula required for formula mode")
     try:
-        return await structure_search.find_in_databases(
+        result = await structure_search.find_in_databases(
             request.formula, request.properties
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _note_panel_event(
+        request.thread_id,
+        "structure_search",
+        search_note.search_line(result, request.properties),
+    )
+    return result
 
 
 @app.get("/api/fetch-structure")
@@ -696,11 +733,31 @@ def _mlip_response(result) -> dict:
     return {"raw": result.model_dump(), "summary": result.summary()}
 
 
-async def _run_mlip(coro) -> dict:
+async def _note_panel_event(
+    thread_id: str | None, tool: str, line: str, key: str | None = None
+) -> None:
+    """Records what the user did in a Tool's panel in `thread_id`, for the
+    chat model's next note (#196); nothing for a request with no chat. The
+    line is made one line, since names in it come from the request. The
+    website counts it as the chat's activity too (chat_retention.py)."""
+    if not thread_id:
+        return
+    if read_shared_deployment_enabled():
+        await store.touch_chat_activity(app.state.store, thread_id)
+    await store.add_tool_note_event(
+        app.state.store, thread_id, tool, " ".join(line.split()), key
+    )
+
+
+async def _run_mlip(
+    coro, request: BaseModel, structure: str, settings: tuple[str, ...] = ()
+) -> dict:
     """Shared error translation for the 5 routes below -- no confirmation
     gate here (unlike the LLM tool-calling path in graph.py): clicking "Run
     calculation" in the panel *is* the user's explicit local action, same
-    reasoning as `/api/structure-match` needing none."""
+    reasoning as `/api/structure-match` needing none. A run made for a chat
+    goes in its model's next note, with `structure` and the request's
+    `settings` (#196)."""
     try:
         result = await coro
     except mlip_limits.MlipRequestRejected as exc:
@@ -711,7 +768,18 @@ async def _run_mlip(coro) -> dict:
     except RuntimeError as exc:
         # Not enabled, still installing, or the worker failed or timed out.
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return _mlip_response(result)
+    response = _mlip_response(result)
+    await _note_panel_event(
+        request.thread_id,
+        "mlip_playground",
+        mlip_note.run_line(
+            structure,
+            request.arch,
+            request.model_dump(include=set(settings)),
+            response["summary"],
+        ),
+    )
+    return response
 
 
 @app.post("/api/mlip/singlepoint")
@@ -720,7 +788,9 @@ async def mlip_singlepoint(request: MlipSinglePointRequest) -> dict:
     return await _run_mlip(
         mlip_playground.run_singlepoint(
             request.structure_content, request.structure_name, request.arch
-        )
+        ),
+        request,
+        request.structure_name,
     )
 
 
@@ -735,7 +805,10 @@ async def mlip_geomopt(request: MlipGeomOptRequest) -> dict:
             request.fmax,
             request.steps,
             request.relax_mode,
-        )
+        ),
+        request,
+        request.structure_name,
+        ("fmax", "steps", "relax_mode"),
     )
 
 
@@ -750,7 +823,10 @@ async def mlip_eos(request: MlipEosRequest) -> dict:
             request.min_volume,
             request.max_volume,
             request.n_volumes,
-        )
+        ),
+        request,
+        request.structure_name,
+        ("min_volume", "max_volume", "n_volumes"),
     )
 
 
@@ -766,7 +842,10 @@ async def mlip_neb(request: MlipNebRequest) -> dict:
             request.arch,
             request.n_images,
             request.fmax,
-        )
+        ),
+        request,
+        f"{request.init_structure_name} → {request.final_structure_name}",
+        ("n_images", "fmax"),
     )
 
 
@@ -780,7 +859,10 @@ async def mlip_phonons(request: MlipPhononsRequest) -> dict:
             request.arch,
             request.supercell,
             request.displacement,
-        )
+        ),
+        request,
+        request.structure_name,
+        ("supercell", "displacement"),
     )
 
 
@@ -804,6 +886,44 @@ _CORE_PROXY_HOP_BY_HOP_HEADERS = {
     "connection",
     "host",
 }
+
+# The chat a DFT Workbench request to core comes from: each chat's embedded
+# Workbench sends it (#196), and it isn't forwarded to core.
+CORE_PROXY_CHAT_HEADER = "x-goldilocks-chat"
+_RANKING_STATUS_PATH = "/magnetic-orderings/rank/"
+
+
+async def _note_panel_ranking(
+    thread_id: str, request: Request, core_response: httpx.Response
+) -> None:
+    """An mMACE ranking the chat's panel ran goes in the model's next note
+    once core reports it done, once per job (#196). The structure named is
+    the one the chat's draft has open."""
+    path = request.url.path
+    if (
+        request.method != "GET"
+        or not path.startswith(_RANKING_STATUS_PATH)
+        or core_response.status_code != 200
+    ):
+        return
+    try:
+        status = core_response.json()
+    except ValueError:
+        return
+    if (
+        not isinstance(status, dict)
+        or status.get("state") != "done"
+        or not isinstance(status.get("report"), dict)
+    ):
+        return
+    draft = await store.get_dft_draft(app.state.store, thread_id) or {}
+    structure = draft.get("structure") or {}
+    await _note_panel_event(
+        thread_id,
+        "dft_workbench",
+        dft_note.ranking_line(status["report"], structure.get("structure_name")),
+        key=f"ranking:{path.removeprefix(_RANKING_STATUS_PATH)}",
+    )
 
 
 async def _proxy_to_core(request: Request) -> Response:
@@ -839,6 +959,7 @@ async def _proxy_to_core(request: Request) -> Response:
                     k: v
                     for k, v in request.headers.items()
                     if k.lower() not in _CORE_PROXY_HOP_BY_HOP_HEADERS
+                    and k.lower() != CORE_PROXY_CHAT_HEADER
                 },
             )
     except httpx.HTTPError:
@@ -860,6 +981,9 @@ async def _proxy_to_core(request: Request) -> Response:
                 }
             },
         )
+    thread_id = request.headers.get(CORE_PROXY_CHAT_HEADER)
+    if thread_id:
+        await _note_panel_ranking(thread_id, request, core_response)
     return Response(
         content=core_response.content,
         status_code=core_response.status_code,

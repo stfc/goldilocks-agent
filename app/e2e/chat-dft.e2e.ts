@@ -148,6 +148,38 @@ test("a task the user changes in the Workbench goes to the chat with their next 
   }
 });
 
+// #196: what the user does in the Workbench besides changing settings, a
+// download and an mMACE ranking, also reaches the model with their next
+// message. bcc Fe: ferromagnetic lowest, with one antiferromagnetic
+// candidate. Checks the stored note, not the reply.
+test("a download and an mMACE ranking made in the Workbench go to the chat with the next message", async ({ page }) => {
+  const threads = new Set<string>();
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/chat") threads.add(request.postDataJSON().thread_id);
+  });
+  await openApp(page);
+  await send(page, "Open this structure in DFT Workbench and review it.", [fixture("Fe_bcc.cif")]);
+  await page.locator(".review-card").last().getByRole("button", { name: "Open in DFT Workbench" }).click();
+  const workbench = page.locator(".tools-fullpage");
+  await expectStructureOpen(workbench);
+
+  await workbench.getByRole("button", { name: "Run mMACE" }).click();
+  await expect(workbench.getByText("RECOMMENDED", { exact: false }).first()).toBeVisible({ timeout: 6 * 60_000 });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    workbench.getByRole("button", { name: /^Download .*\(\.zip\)$/ }).click(),
+  ]);
+  await page.getByRole("button", { name: "← Chat" }).click();
+  await send(page, "What did I just do in DFT Workbench?");
+
+  expect(threads.size).toBe(1);
+  const [thread] = threads;
+  const history = await (await page.request.get(`/api/chat/${thread}`)).json();
+  const note: string = history.messages.filter((m: { role: string }) => m.role === "user").at(-1).tools_note;
+  expect(note).toContain(`\n- downloaded ${download.suggestedFilename()}`);
+  expect(note).toMatch(/\n- ranked the magnetic orderings of Fe_bcc\.cif with mMACE: fm lowest, recommended; afm-1 \+[\d.]+ meV\/atom/);
+});
+
 // #194: the chat opened a structure while its Workbench wasn't on screen,
 // here because the Tools overview replaced the chat. The page dropped the
 // change, and Open in DFT Workbench showed an empty Workbench until a reload.
