@@ -17,6 +17,7 @@ import {
 import "goldilocks-workbench/style.css";
 import { ChatWorkspaces, httpDraftApi } from "./dftDraftSync";
 import { isDftRanking } from "./dftRanking";
+import { readTabChats, tabChatsToKeep, type TabChat } from "./tabChats";
 import { structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
 import { DftRankingCard } from "./components/DftRankingCard";
 import { DftReviewCard } from "./components/DftReviewCard";
@@ -546,6 +547,8 @@ const STORAGE_KEYS = {
   sidebarWidth: "goldilocks-sidebar-width",
   toolsWidth: "goldilocks-tools-width",
   activeChatId: "goldilocks-active-chat-id",
+  // The website's list of this tab's chats (tabChats.ts, #197).
+  tabChats: "goldilocks-tab-chats",
   selectedModelId: "goldilocks-selected-model-id",
 };
 
@@ -2118,6 +2121,12 @@ export default function App() {
   // `null` render, which would otherwise stomp the real saved value to ""
   // before either restore path gets a chance to read it back.
   const savedActiveIdRef = useRef(readStorage(STORAGE_KEYS.activeChatId, ""));
+  // The website's stored list of this tab's chats (#197) whose history
+  // hasn't loaded since this page load: one the server deleted leaves the
+  // list when it is opened. Read on the first render, like the active id.
+  const [unverifiedTabChats, setUnverifiedTabChats] = useState<TabChat[]>(
+    () => (SHARED_DEPLOYMENT ? readTabChats(readStorage(STORAGE_KEYS.tabChats, "")) : []),
+  );
   const [draftProjectId, setDraftProjectId] = useState(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -2455,21 +2464,26 @@ export default function App() {
       loadConversationsOnce();
       hydrateExperienceLevel();
     } else {
-      // No conversation list to check against in shared mode (cc5f0dc) -- the
-      // persisted id is this tab's own `sessionStorage` entry (never
-      // another visitor's, browserStorage() already picked sessionStorage
-      // for SHARED_DEPLOYMENT), so it's safe to trust directly. Synthesize
-      // a placeholder session for it and let the messagesLoaded effect
-      // below fetch its real messages.
+      // No conversation list on the server in shared mode (§19.2): the
+      // tab's own chats (#197) and its active id are this tab's
+      // `sessionStorage` entries (never another visitor's,
+      // browserStorage() already picked sessionStorage for
+      // SHARED_DEPLOYMENT), so they're safe to trust directly. Synthesize a
+      // placeholder session for each and let the messagesLoaded effect
+      // below fetch a chat's real messages when it is opened. The active
+      // one may be a chat that only used a Tool, which isn't listed.
       const savedId = savedActiveIdRef.current;
-      if (savedId) {
-        setSessions((prev) => (prev.some((s) => s.id === savedId) ? prev : [
-          { ...createSession(), id: savedId, messagesLoaded: false },
-          ...prev,
-        ]));
-        setActiveId(savedId);
+      const placeholders = unverifiedTabChats.map((chat) => ({
+        ...createSession(), id: chat.id, title: chat.title, messagesLoaded: false,
+      }));
+      if (savedId && !placeholders.some((s) => s.id === savedId)) {
+        placeholders.unshift({ ...createSession(), id: savedId, messagesLoaded: false });
       }
+      setSessions((prev) => [...placeholders.filter((s) => !prev.some((p) => p.id === s.id)), ...prev]);
+      if (savedId) setActiveId(savedId);
     }
+    // Runs once, on mount, with the lists read on the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Restores which conversation was open before a reload (cc5f0dc -- previously
@@ -2494,6 +2508,16 @@ export default function App() {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.activeChatId, activeId ?? "");
   }, [activeId]);
+
+  // The website's list of this tab's chats (#197), as JSON, so it is only
+  // written when it changes, not on every streamed token.
+  const storedTabChats = useMemo(
+    () => (SHARED_DEPLOYMENT ? JSON.stringify(tabChatsToKeep(sessions, unverifiedTabChats)) : ""),
+    [sessions, unverifiedTabChats],
+  );
+  useEffect(() => {
+    if (SHARED_DEPLOYMENT) writeStorage(STORAGE_KEYS.tabChats, storedTabChats);
+  }, [storedTabChats]);
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.selectedModelId, selectedModel.id);
@@ -2755,16 +2779,30 @@ export default function App() {
     fetch(`/api/projects/${projectId}`, { method: "DELETE" }).catch(() => {});
   }
 
+  // The website (#197) has no server route to delete a chat: removing one
+  // takes it off this tab's list, and the server deletes it when its
+  // retention period ends (chat_retention.py).
   function deleteSession(id) {
+    if (SHARED_DEPLOYMENT) {
+      setUnverifiedTabChats((prev) => prev.filter((chat) => chat.id !== id));
+    } else {
+      fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => {});
+    }
+    dropSession(id);
+  }
+
+  // Takes `id` off the page. Local: the active chat moves to the next one.
+  // The website opens a new chat instead, as New chat does.
+  function dropSession(id) {
     setSessions((prev) => {
       const remaining = prev.filter((item) => item.id !== id);
-      if (currentActiveId === id) {
-        setActiveId(remaining[0]?.id ?? null);
-        if (!remaining[0]) setDraftProjectId(null);
+      if (activeSessionRef.current?.id === id) {
+        const next = SHARED_DEPLOYMENT ? null : remaining[0]?.id ?? null;
+        setActiveId(next);
+        if (!next) setDraftProjectId(null);
       }
       return remaining;
     });
-    fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => {});
     chatWorkspaces.forget(id);
   }
 
@@ -3357,6 +3395,16 @@ export default function App() {
       const res = await fetch(`/api/chat/${sessionId}`);
       if (!res.ok) return;
       const data = await res.json();
+      if (unverifiedTabChats.some((chat) => chat.id === sessionId)) {
+        setUnverifiedTabChats((prev) => prev.filter((chat) => chat.id !== sessionId));
+        if (data.messages.length === 0) {
+          // A chat from this tab's list that the server deleted after its
+          // retention period (#197): it leaves the list instead of opening
+          // empty.
+          dropSession(sessionId);
+          return;
+        }
+      }
       replaceSession(sessionId, (current) => ({
         ...current,
         messages: rehydrateMessages(data.messages),
@@ -9652,10 +9700,10 @@ export default function App() {
 
           <div className="sidebar-divider" />
 
-          {/* Projects/history: single-local-user concepts with no per-user
-              isolation server-side (design doc §19.2) -- hidden entirely in
-              the shared deployment rather than showing an empty/broken list. */}
-          {!SHARED_DEPLOYMENT && (
+          {/* Projects and the server's chat history: single-local-user
+              concepts with no per-user isolation server-side (design doc
+              §19.2), hidden in the shared deployment. There, Chats lists
+              only the chats this tab created (#197). */}
           <div className="session-list">
             {chatSearchOpen && chatSearchQuery.trim() ? (
               <>
@@ -9686,6 +9734,8 @@ export default function App() {
                 ) : null}
               </>
             ) : (
+            <>
+            {!SHARED_DEPLOYMENT && (
             <>
             <div className="group-label">{t("projects")}</div>
             <button className="nav-row sidebar-project-create" onClick={() => setCreateProjectOpen(true)}>
@@ -9724,8 +9774,11 @@ export default function App() {
                 {showAllProjects ? t("see_less") : `... See more (${hiddenProjectCount})`}
               </button>
             ) : null}
+            </>
+            )}
 
-            <div className="group-label">{t("chats")}</div>
+            {/* The website shows the heading once this tab has a chat. */}
+            {(!SHARED_DEPLOYMENT || recentSessions.length > 0) && <div className="group-label">{t("chats")}</div>}
             <div className="sidebar-project-chats">
               {recentSessions.map((item) => {
                 const tool = getToolById(item.tool);
@@ -9750,6 +9803,10 @@ export default function App() {
                         event.stopPropagation();
                         deleteSession(item.id);
                       }}
+                      // The website deletes the chat itself when its
+                      // retention period ends (#197).
+                      aria-label={SHARED_DEPLOYMENT ? `Remove ${item.title} from this list` : `Delete ${item.title}`}
+                      title={SHARED_DEPLOYMENT ? "Remove from this list" : "Delete"}
                     >
                       <TrashIcon />
                     </button>
@@ -9761,7 +9818,6 @@ export default function App() {
             )}
 
           </div>
-          )}
 
           <div className="sidebar-footer">
             <button className="settings-row" onClick={() => setSettingsOpen(true)}>
