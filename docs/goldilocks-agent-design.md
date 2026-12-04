@@ -1919,7 +1919,16 @@ Junwen 提出：面板里的每个选择框都应该能通过聊天来改，DFT 
   - 浏览器 `send()` 发请求前先保存面板里还在 300 ms 防抖中的改动，否则刚改完就发的消息会漏掉。
   - prompt：消息开头可能有 goldilocks-agent 的方括号说明，不是用户写的；之前 review 的值可能过时，引用前重新调 `dft_settings` 或 `dft_review`。
   - 评测 M12（说明里 task 改成 band 后问现在是什么 task）、M13（说明后用户只说谢谢，不调工具）：qwen3.8 各 3/3。
-- **第二阶段未做**：MLIP Playground 和 Find in Databases（面板请求带 chat id，服务器按聊天记下运行和搜索），以及面板生成的 bundle 和 mMACE 排序（要等 core#298）。
+- **第二阶段已做（2026-12-04，Junwen 选了连 issue 第 6 条一起做，关闭 #196）**：
+  - 新表 `tool_note_events`，按聊天记下面板做过的事，每件一行（服务器写），下一轮的说明取走还没取过的。取过的行留着标成已取，所以带 `key` 的事件（排序任务 id）每个聊天只记一次。删聊天和网站的保留期清理时一起删。
+  - 说明按 Tool 分节，顺序固定：DFT Workbench（draft 的变化在前，再是下载和排序）、MLIP Playground、Find in Databases。开头那句从"改了"换成"做了"，prompt 和聊天里的折叠行（"What you did in the Tools, sent with this message"）同步改。
+  - MLIP Playground：面板的 5 个 `/api/mlip/*` 请求带上 `thread_id`，成功后记一行：结构（NEB 写两端）、模型、面板发的参数、结果自带的 summary。聊天工具跑的不经过这些路由，不会记。
+  - Find in Databases：`/api/structure-match` 带 `thread_id`，记一行：公式、属性筛选、找到的每个结构（公式、空间群、数据库）、没显示的个数、失败的数据库。导入的结构本来就随下一条消息附给模型，不记。
+  - DFT Workbench 的排序：每个聊天的 Workbench 用自己的 `HttpCoreClient` fetch，给发往 core 的请求加 `X-Goldilocks-Chat` 头；代理不把这个头转给 core，看到 `GET /magnetic-orderings/rank/{id}` 返回 `done` 时记一行（结构名取自聊天的 draft）。不用等 core#298：#298 是让面板卡片显示聊天跑的排序，方向相反。
+  - DFT Workbench 的下载：查下来面板会在 draft 每次变化后 150 ms 自动 `POST /run` 生成预览（`review.refreshArchive`），Download 只是把已有的预览存下来，服务器看不到。所以用包的 `createWorkspace(core, saveArchive)` 钩子：每个聊天自己的 sink 先照常存文件，再 `POST /api/chat/{id}/dft/downloads` 报文件名（只收一行、最长 200 字符的文件名）。两种下载（单个 bundle 和多个磁序的 zip）都走这个 sink。
+  - 一条说明最多列最近 20 件面板事件，更早的只写一句没列出几件：说明进模型的上下文，不能随用户点多少次而变长。
+  - 网站上，带 chat id 的面板事件也算聊天的活动（`touch_chat_activity`），只用过面板的聊天照样按保留期删除。
+  - 测试：stub-LLM 测试覆盖 MLIP 运行、搜索、下载、排序（running 不记、done 两次只记一次、没 chat id 的不记、头不转给 core）；e2e 在 Workbench 全屏里跑 mMACE、下载，再发消息，查存下的说明；评测 M14（说明里有面板 MLIP 结果，问能量时直接引用、不重跑）qwen3.8 3/3。MLIP 面板在 staging 上没开、数据库搜索要联网，这两项没有 e2e，靠服务器测试。
 
 #### ★★ 2026-12-04 补：自旋极化的 review 自带磁序候选，删掉 `dft_magnetic_orderings`（#195）
 

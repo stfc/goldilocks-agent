@@ -6,7 +6,9 @@ search) needs its own tables keyed by the same `thread_id`. This module
 owns two of the six: `projects` and `conversations`. It also keeps each chat's
 DFT Workbench draft (`dft_drafts`, see `dft_draft.py`), which the panel
 rewrites on every settings change -- too often for graph state -- and the
-form of it the chat model last saw (`dft_drafts_seen`, #196). The other four
+form of it the chat model last saw (`dft_drafts_seen`, #196), and what the
+user did in the Tools' panels for the chat model's next note
+(`tool_note_events`, #196). The other four
 (`structures`, `bundles`, `values`, `llm_calls`) land once a tool actually
 produces something to record -- no point creating empty tables early.
 
@@ -79,6 +81,20 @@ CREATE TABLE IF NOT EXISTS dft_drafts (
 CREATE TABLE IF NOT EXISTS dft_drafts_seen (
     thread_id TEXT PRIMARY KEY,
     draft TEXT NOT NULL
+);
+
+-- What the user did in a chat's Tool panels (#196, tools/note.py), a line
+-- each, until the next turn's note takes it: an MLIP run, a database
+-- search, a download, an mMACE ranking. `key`, where set, records an event
+-- once per chat (a ranking job's id).
+CREATE TABLE IF NOT EXISTS tool_note_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    line TEXT NOT NULL,
+    key TEXT,
+    taken INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (thread_id, key)
 );
 """
 
@@ -278,4 +294,47 @@ async def delete_dft_draft(db: aiosqlite.Connection, thread_id: str) -> None:
     """Deletes `thread_id`'s draft and the form of it the model saw."""
     await db.execute("DELETE FROM dft_drafts WHERE thread_id = ?", (thread_id,))
     await db.execute("DELETE FROM dft_drafts_seen WHERE thread_id = ?", (thread_id,))
+    await db.commit()
+
+
+async def add_tool_note_event(
+    db: aiosqlite.Connection,
+    thread_id: str,
+    tool: str,
+    line: str,
+    key: str | None = None,
+) -> None:
+    """Records what the user did in `tool`'s panel in `thread_id`, for the
+    chat model's next note. An event with a `key` already recorded for the
+    chat is left out."""
+    await db.execute(
+        "INSERT OR IGNORE INTO tool_note_events (thread_id, tool, line, key) "
+        "VALUES (?, ?, ?, ?)",
+        (thread_id, tool, line, key),
+    )
+    await db.commit()
+
+
+async def take_tool_note_events(
+    db: aiosqlite.Connection, thread_id: str
+) -> list[tuple[str, str]]:
+    """`thread_id`'s events not taken yet, oldest first, as (tool, line);
+    marks them taken. Taken ones stay, so a `key` still records once."""
+    cursor = await db.execute(
+        "SELECT id, tool, line FROM tool_note_events "
+        "WHERE thread_id = ? AND taken = 0 ORDER BY id",
+        (thread_id,),
+    )
+    rows = await cursor.fetchall()
+    if rows:
+        await db.execute(
+            "UPDATE tool_note_events SET taken = 1 WHERE thread_id = ? AND id <= ?",
+            (thread_id, rows[-1][0]),
+        )
+        await db.commit()
+    return [(row[1], row[2]) for row in rows]
+
+
+async def delete_tool_note_events(db: aiosqlite.Connection, thread_id: str) -> None:
+    await db.execute("DELETE FROM tool_note_events WHERE thread_id = ?", (thread_id,))
     await db.commit()

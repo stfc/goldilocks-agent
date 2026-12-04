@@ -14,7 +14,8 @@ own, and after a spin-polarized review (M8) the answer names the magnetic
 ordering applied and points to ranking the others, and after an mMACE ranking
 (M10) it names the ordering goldilocks-core recommends without setting one,
 and after a note that the task changed in the panel (M12) it reads the
-settings again or names the new task.
+settings again or names the new task, and after a note of a panel MLIP run
+(M14) it quotes the run's energy without running it again.
 
 Tool results in the multi-step cases are built from goldilocks-core 0.3.0's
 recorded responses in app/src/__fixtures__/core, trimmed the way
@@ -827,6 +828,13 @@ def cases() -> list[Case]:
         ),
     ]
     task_note = f"{NOTE_HEADER}\nDFT Workbench:\n- task: scf_single_point → band"
+    # #196 phase 2: a run the user made in MLIP Playground's panel, as the
+    # server words it (tools/mlip_playground/note.py).
+    mlip_note = (
+        f"{NOTE_HEADER}\nMLIP Playground:\n- Si.cif with mace_mp "
+        "(fmax=0.05, steps=200, relax_mode=ionic): Geometry optimization: "
+        "final energy -43.1872 eV, max force 0.0312 eV/Å."
+    )
     gaas_search = [
         user(
             "Find me a starting structure for GaAs in the databases, then set up "
@@ -1131,6 +1139,17 @@ def cases() -> list[Case]:
             "multi",
             [*panel_changed, user(f"{task_note}\n\nThanks, that's all for now.")],
             expect_answer(lang="en"),
+        ),
+        # ...and answers from a panel run the note reports, without running
+        # it again.
+        Case(
+            "M14",
+            "multi",
+            [
+                *panel_changed,
+                user(f"{mlip_note}\n\nWhat final energy did I get just now?"),
+            ],
+            expect_answer(lang="en", contains="43.18"),  # either minus sign
         ),
         # open-ended goals (2026-11-09 browser runs: "I want to study NaCl")
         Case(

@@ -8,7 +8,17 @@ import asyncio
 
 from goldilocks_agent import store
 from goldilocks_agent.tools import note
-from goldilocks_agent.tools.dft_workbench.note import changes, seen_form
+from goldilocks_agent.tools.dft_workbench.note import (
+    changes,
+    ranking_line,
+    seen_form,
+)
+from goldilocks_agent.tools.mlip_playground.note import run_line
+from goldilocks_agent.tools.structure_search.models import (
+    CandidateGroup,
+    GroupedSearchResult,
+)
+from goldilocks_agent.tools.structure_search.note import search_line
 
 SI = {"structure_content": "data_Si\n", "structure_name": "Si.cif"}
 
@@ -114,3 +124,58 @@ def test_a_note_is_taken_once_per_change(tmp_path, monkeypatch) -> None:
     assert first.startswith(note.HEADER + "\nDFT Workbench:\n- opened Si.cif\n")
     assert changed == f"{note.HEADER}\nDFT Workbench:\n- task: scf_single_point → band"
     assert seen is None
+
+
+def test_a_panel_run_names_its_structure_model_and_settings() -> None:
+    assert run_line(
+        "a.cif → b.cif", "mace_mp", {"n_images": 7}, "NEB barrier: 0.4 eV."
+    ) == ("a.cif → b.cif with mace_mp (n_images=7): NEB barrier: 0.4 eV.")
+    assert run_line("Si.cif", "mace_mp", {}, "Single-point energy: -5 eV.") == (
+        "Si.cif with mace_mp: Single-point energy: -5 eV."
+    )
+
+
+def test_a_panel_search_names_what_it_found_and_what_it_didnt_show() -> None:
+    group = CandidateGroup(formula="Si", spacegroup=None, sources=["NOMAD"], entries=[])
+    result = GroupedSearchResult(
+        query_formula="Si",
+        groups=[group],
+        ungrouped=[],
+        truncated_group_count=4,
+        errors={},
+    )
+    assert search_line(result, ["band_gap"]) == (
+        "searched for Si (properties: band_gap): "
+        "Si (space group unknown) (NOMAD), 4 more not shown"
+    )
+    empty = result.model_copy(update={"groups": [], "truncated_group_count": 0})
+    assert search_line(empty, None) == "searched for Si: no structures found"
+
+
+def test_a_panel_ranking_says_why_a_candidate_has_no_energy() -> None:
+    report = {
+        "candidates": [
+            {"label": "afm-1", "energy_per_atom_ev": None, "status": "failed"},
+            {"label": "fm", "energy_per_atom_ev": -8.2, "is_recommended": True},
+        ]
+    }
+    assert ranking_line(report, "Fe.cif") == (
+        "ranked the magnetic orderings of Fe.cif with mMACE: "
+        "fm lowest, recommended; afm-1 failed"
+    )
+
+
+def test_a_note_lists_the_newest_panel_events(tmp_path, monkeypatch) -> None:
+    """However many times the user clicked, the note stays short."""
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "goldilocks.db")
+
+    async def scenario():
+        async with store.open_store() as db:
+            for i in range(note.MAX_EVENTS + 3):
+                await store.add_tool_note_event(db, "t", "dft_workbench", f"d{i}")
+            return await note.take(db, "t")
+
+    lines = asyncio.run(scenario()).splitlines()
+    assert lines[2] == "- d3"  # d0..d2 left out
+    assert lines[-2] == f"- d{note.MAX_EVENTS + 2}"
+    assert lines[-1] == "(3 earlier actions in the panels not listed)"
