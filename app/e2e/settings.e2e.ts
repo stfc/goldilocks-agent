@@ -26,3 +26,16 @@ test("Settings says where a visitor's chat goes and what the local version adds,
   await expect(page.locator(".credential-input")).toHaveCount(0);
   await expect(page.getByText("AiiDA / HPC connection")).toHaveCount(0);
 });
+
+// The logo at the top left opens the project's homepage in a new tab, and
+// the chat stays in this one. The homepage is stubbed: no test reaches it.
+test("the logo opens the Goldilocks homepage in a new tab", async ({ page, context }) => {
+  await context.route("https://goldilocks.ac.uk/**", (route) => route.fulfill({ body: "Goldilocks" }));
+  await openApp(page);
+  const [homepage] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("link", { name: "Goldilocks homepage (opens in a new tab)" }).click(),
+  ]);
+  expect(new URL(homepage.url()).hostname).toBe("goldilocks.ac.uk");
+  await expect(page.locator(".composer-text textarea")).toBeVisible();
+});
