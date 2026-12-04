@@ -17,6 +17,7 @@ Run `docker compose up -d` after changing either file.
 | Anthropic (Claude) | Chat model and API keys | `ANTHROPIC_API_KEY` |
 | OpenAI | Chat model and API keys | `OPENAI_API_KEY` |
 | Google (Gemini) | Chat model and API keys | `GEMINI_API_KEY` |
+| OpenCode Go | Chat model and API keys | `OPENCODE_GO_API_KEY` |
 | Materials Project search | Databases | `MP_API_KEY` |
 
 A key in `.env` wins over one saved in Settings. Settings saves keys in
@@ -36,6 +37,16 @@ running on your computer with `ollama pull qwen3.8` done
 ([Getting started](getting-started.md#b-local-model-install-ollama-and-qwen38-27b)).
 Goldilocks reaches Ollama at `http://host.docker.internal:11434`, its default
 port on your computer (`OLLAMA_API_BASE`).
+
+The menu also lists three OpenCode Go models (GLM-5.3, Qwen4 Max and Kimi
+K3.1 Pro), which need an OpenCode Go API key. Goldilocks sends them to
+`https://opencode.ai/inference/go/v1`, or to the address in
+`OPENCODE_GO_API_BASE` if you set that. A request to opencode.ai carries a
+`User-Agent` of `goldilocks-agent/<version>` and the chat's id as
+`x-opencode-session`, as OpenCode Go asks of its clients; no other service
+gets either. OpenCode Go is meant for coding agents, so check
+[its terms](https://opencode.ai/docs/go/#where-can-i-use-it) before using it
+for Goldilocks.
 
 To use one model for every chat, whatever the menu says, set
 `GOLDILOCKS_AGENT_MODEL` to a

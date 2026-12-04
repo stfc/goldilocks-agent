@@ -23,6 +23,7 @@ _PROVIDER_ENV_VARS = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "google": "GEMINI_API_KEY",
+    "opencode_go": "OPENCODE_GO_API_KEY",
     # Free (not paid) registration key from materialsproject.org -- same
     # storage/precedence rules as the LLM provider keys above, even though
     # it isn't an LLM credential (design doc 11.2 doesn't scope this file to

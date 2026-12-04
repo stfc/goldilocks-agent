@@ -14,7 +14,7 @@ test("Settings says where a visitor's chat goes and what the local version adds,
   await expect(page.getByText("running on STFC's server", { exact: false })).toBeVisible();
   await expect(page.getByText("deleted 24 hours after your last message", { exact: false })).toBeVisible();
   await expect(page.locator(".settings-list li")).toHaveText([
-    /Claude, OpenAI or Gemini with your own API key/,
+    /Claude, OpenAI, Gemini or OpenCode Go with your own API key/,
     /Materials Project search/,
     /stay on your computer/,
   ]);

@@ -112,7 +112,7 @@ export interface Session {
 }
 
 // Order (both the group list and each group's items) is the user's explicit
-// priority (2026-09-15): Claude > OpenAI > Gemini > Ollama (local) >
+// priority (2026-09-15): Claude > OpenAI > Gemini > OpenCode Go > Ollama (local) >
 // Goldilocks LLM. `selectedModel`'s default (`MODEL_GROUPS[0].items[0]`)
 // falls straight out of this ordering -- Claude is the default engine.
 type ModelOption = { id: string; label: string; desc: string; tag: string; disabled?: boolean };
@@ -123,6 +123,9 @@ const MODEL_GROUPS: { group: string; items: ModelOption[] }[] = [
       { id: "anthropic-claude", label: "Claude", desc: "Requires an Anthropic API key", tag: "anthropic" },
       { id: "openai-gpt", label: "OpenAI", desc: "Requires an OpenAI API key", tag: "openai" },
       { id: "google-gemini", label: "Gemini", desc: "Requires a Google API key", tag: "google" },
+      { id: "opencode-go-glm", label: "OpenCode Go (GLM-5.3)", desc: "Requires an OpenCode Go API key", tag: "opencode_go" },
+      { id: "opencode-go-qwen", label: "OpenCode Go (Qwen4 Max)", desc: "Requires an OpenCode Go API key", tag: "opencode_go" },
+      { id: "opencode-go-kimi", label: "OpenCode Go (Kimi K3.1 Pro)", desc: "Requires an OpenCode Go API key", tag: "opencode_go" },
     ],
   },
   {
@@ -324,6 +327,7 @@ const MODEL_TAG_COLORS = {
   openai: "#74aa9c",
   anthropic: "#c07a4a",
   google: "#4285f4",
+  opencode_go: "#8b5cf6",
 };
 
 const EXPERIENCE_OPTIONS = [
@@ -649,12 +653,12 @@ const TRANSLATIONS = {
     narrow_screen_notice: "Goldilocks is made for a computer screen. On a phone or a narrow window parts of it overlap; please use a desktop browser or a wider window.",
     settings_model_heading: "Chat model and API keys",
     settings_model_heading_shared: "Chat model",
-    settings_model_desc: "Pick the model in the menu next to the message box. Qwen3.8-27B runs on this computer through Ollama (install Ollama and run ollama pull qwen3.8 first), so your messages and structures stay here. Claude, OpenAI and Gemini need their API key below; with them, your messages and attached structures are sent to that provider.",
+    settings_model_desc: "Pick the model in the menu next to the message box. Qwen3.8-27B runs on this computer through Ollama (install Ollama and run ollama pull qwen3.8 first), so your messages and structures stay here. Claude, OpenAI, Gemini and OpenCode Go need their API key below; with them, your messages and attached structures are sent to that provider.",
     settings_model_key_placeholder: "Not set",
     settings_model_key_hint: "Stored locally on this machine only — a key is only sent to the provider it belongs to, never anywhere else.",
     settings_model_desc_shared: "On this website the chat model is Qwen3.8-27B, running on STFC's server. You can't pick another model or add API keys here. Your messages and attached structures are sent to STFC's server and deleted 24 hours after your last message, so please don't upload confidential data.",
     settings_local_only_heading: "The local version, on your own computer, also has:",
-    settings_local_only_models: "Claude, OpenAI or Gemini with your own API key, or Qwen3.8-27B run by Ollama on your computer",
+    settings_local_only_models: "Claude, OpenAI, Gemini or OpenCode Go with your own API key, or Qwen3.8-27B run by Ollama on your computer",
     settings_local_only_mp: "Materials Project search, with your own free API key",
     settings_local_only_chats: "Chats that stay on your computer until you delete them",
     settings_local_version_link: "Get the local version",
@@ -751,12 +755,12 @@ const TRANSLATIONS = {
     narrow_screen_notice: "Goldilocks est conçu pour un écran d'ordinateur. Sur un téléphone ou une fenêtre étroite, certains éléments se chevauchent : utilisez un navigateur de bureau ou une fenêtre plus large.",
     settings_model_heading: "Modèle de chat et clés API",
     settings_model_heading_shared: "Modèle de chat",
-    settings_model_desc: "Choisissez le modèle dans le menu à côté de la zone de message. Qwen3.8-27B tourne sur cet ordinateur via Ollama (installez Ollama et lancez ollama pull qwen3.8 d'abord) : vos messages et vos structures restent ici. Claude, OpenAI et Gemini nécessitent leur clé API ci-dessous ; avec eux, vos messages et les structures jointes sont envoyés à ce fournisseur.",
+    settings_model_desc: "Choisissez le modèle dans le menu à côté de la zone de message. Qwen3.8-27B tourne sur cet ordinateur via Ollama (installez Ollama et lancez ollama pull qwen3.8 d'abord) : vos messages et vos structures restent ici. Claude, OpenAI, Gemini et OpenCode Go nécessitent leur clé API ci-dessous ; avec eux, vos messages et les structures jointes sont envoyés à ce fournisseur.",
     settings_model_key_placeholder: "Non définie",
     settings_model_key_hint: "Stockée uniquement en local sur cette machine — une clé n'est envoyée qu'au fournisseur auquel elle appartient, jamais ailleurs.",
     settings_model_desc_shared: "Sur ce site, le modèle de chat est Qwen3.8-27B, qui tourne sur le serveur du STFC. Vous ne pouvez pas choisir un autre modèle ni ajouter de clé API ici. Vos messages et les structures jointes sont envoyés au serveur du STFC et supprimés 24 heures après votre dernier message : merci de ne pas téléverser de données confidentielles.",
     settings_local_only_heading: "La version locale, sur votre propre ordinateur, offre en plus :",
-    settings_local_only_models: "Claude, OpenAI ou Gemini avec votre propre clé API, ou Qwen3.8-27B exécuté par Ollama sur votre ordinateur",
+    settings_local_only_models: "Claude, OpenAI, Gemini ou OpenCode Go avec votre propre clé API, ou Qwen3.8-27B exécuté par Ollama sur votre ordinateur",
     settings_local_only_mp: "La recherche dans Materials Project, avec votre propre clé API gratuite",
     settings_local_only_chats: "Des conversations conservées sur votre ordinateur jusqu'à ce que vous les supprimiez",
     settings_local_version_link: "Obtenir la version locale",
@@ -853,12 +857,12 @@ const TRANSLATIONS = {
     narrow_screen_notice: "Goldilocks ist für einen Computerbildschirm gemacht. Auf einem Telefon oder in einem schmalen Fenster überlappen sich Teile; bitte verwenden Sie einen Desktop-Browser oder ein breiteres Fenster.",
     settings_model_heading: "Chat-Modell und API-Schlüssel",
     settings_model_heading_shared: "Chat-Modell",
-    settings_model_desc: "Wählen Sie das Modell im Menü neben dem Eingabefeld. Qwen3.8-27B läuft über Ollama auf diesem Rechner (installieren Sie zuerst Ollama und führen Sie ollama pull qwen3.8 aus), Ihre Nachrichten und Strukturen bleiben also hier. Claude, OpenAI und Gemini benötigen unten ihren API-Schlüssel; mit ihnen werden Ihre Nachrichten und angehängten Strukturen an den jeweiligen Anbieter gesendet.",
+    settings_model_desc: "Wählen Sie das Modell im Menü neben dem Eingabefeld. Qwen3.8-27B läuft über Ollama auf diesem Rechner (installieren Sie zuerst Ollama und führen Sie ollama pull qwen3.8 aus), Ihre Nachrichten und Strukturen bleiben also hier. Claude, OpenAI, Gemini und OpenCode Go benötigen unten ihren API-Schlüssel; mit ihnen werden Ihre Nachrichten und angehängten Strukturen an den jeweiligen Anbieter gesendet.",
     settings_model_key_placeholder: "Nicht festgelegt",
     settings_model_key_hint: "Wird nur lokal auf diesem Rechner gespeichert — ein Schlüssel wird ausschließlich an den zugehörigen Anbieter gesendet, niemals anderswohin.",
     settings_model_desc_shared: "Auf dieser Website ist das Chat-Modell Qwen3.8-27B, das auf dem Server des STFC läuft. Hier können Sie kein anderes Modell wählen und keine API-Schlüssel hinzufügen. Ihre Nachrichten und angehängten Strukturen werden an den Server des STFC gesendet und 24 Stunden nach Ihrer letzten Nachricht gelöscht; laden Sie daher bitte keine vertraulichen Daten hoch.",
     settings_local_only_heading: "Die lokale Version auf Ihrem eigenen Rechner bietet zusätzlich:",
-    settings_local_only_models: "Claude, OpenAI oder Gemini mit Ihrem eigenen API-Schlüssel, oder Qwen3.8-27B, von Ollama auf Ihrem Rechner ausgeführt",
+    settings_local_only_models: "Claude, OpenAI, Gemini oder OpenCode Go mit Ihrem eigenen API-Schlüssel, oder Qwen3.8-27B, von Ollama auf Ihrem Rechner ausgeführt",
     settings_local_only_mp: "Suche in Materials Project, mit Ihrem eigenen kostenlosen API-Schlüssel",
     settings_local_only_chats: "Unterhaltungen, die auf Ihrem Rechner bleiben, bis Sie sie löschen",
     settings_local_version_link: "Lokale Version herunterladen",
@@ -955,12 +959,12 @@ const TRANSLATIONS = {
     narrow_screen_notice: "Goldilocks 是为电脑屏幕设计的。在手机或较窄的窗口里，部分内容会互相重叠，请使用电脑浏览器或把窗口拉宽。",
     settings_model_heading: "聊天模型与 API 密钥",
     settings_model_heading_shared: "聊天模型",
-    settings_model_desc: "在消息框旁边的菜单里选择模型。Qwen3.8-27B 通过 Ollama 在这台电脑上运行（需要先安装 Ollama 并运行 ollama pull qwen3.8），你的消息和结构文件都留在本机。Claude、OpenAI 和 Gemini 需要在下方填写各自的 API 密钥；使用它们时，你的消息和附加的结构文件会发送给对应的服务商。",
+    settings_model_desc: "在消息框旁边的菜单里选择模型。Qwen3.8-27B 通过 Ollama 在这台电脑上运行（需要先安装 Ollama 并运行 ollama pull qwen3.8），你的消息和结构文件都留在本机。Claude、OpenAI、Gemini 和 OpenCode Go 需要在下方填写各自的 API 密钥；使用它们时，你的消息和附加的结构文件会发送给对应的服务商。",
     settings_model_key_placeholder: "未设置",
     settings_model_key_hint: "仅保存在本机——密钥只会发送给其所属的服务商，绝不会发往其他任何地方。",
     settings_model_desc_shared: "本网站的聊天模型是 Qwen3.8-27B，运行在 STFC 的服务器上。这里不能选择其他模型，也不能填写 API 密钥。你的消息和附加的结构文件会发送到 STFC 的服务器，并在你最后一条消息 24 小时后删除，所以请不要上传保密数据。",
     settings_local_only_heading: "在你自己电脑上运行的本地版还提供：",
-    settings_local_only_models: "Claude、OpenAI 或 Gemini（使用你自己的 API 密钥），或通过 Ollama 在你电脑上运行的 Qwen3.8-27B",
+    settings_local_only_models: "Claude、OpenAI、Gemini 或 OpenCode Go（使用你自己的 API 密钥），或通过 Ollama 在你电脑上运行的 Qwen3.8-27B",
     settings_local_only_mp: "Materials Project 搜索（使用你自己的免费 API 密钥）",
     settings_local_only_chats: "对话保存在你自己的电脑上，直到你删除为止",
     settings_local_version_link: "获取本地版",
@@ -1057,12 +1061,12 @@ const TRANSLATIONS = {
     narrow_screen_notice: "Goldilocks è pensato per lo schermo di un computer. Su un telefono o in una finestra stretta alcune parti si sovrappongono: usa un browser desktop o una finestra più larga.",
     settings_model_heading: "Modello di chat e chiavi API",
     settings_model_heading_shared: "Modello di chat",
-    settings_model_desc: "Scegli il modello nel menu accanto alla casella del messaggio. Qwen3.8-27B gira su questo computer tramite Ollama (prima installa Ollama ed esegui ollama pull qwen3.8), quindi i tuoi messaggi e le tue strutture restano qui. Claude, OpenAI e Gemini richiedono la loro chiave API qui sotto; con loro, i tuoi messaggi e le strutture allegate vengono inviati a quel fornitore.",
+    settings_model_desc: "Scegli il modello nel menu accanto alla casella del messaggio. Qwen3.8-27B gira su questo computer tramite Ollama (prima installa Ollama ed esegui ollama pull qwen3.8), quindi i tuoi messaggi e le tue strutture restano qui. Claude, OpenAI, Gemini e OpenCode Go richiedono la loro chiave API qui sotto; con loro, i tuoi messaggi e le strutture allegate vengono inviati a quel fornitore.",
     settings_model_key_placeholder: "Non impostata",
     settings_model_key_hint: "Salvata solo localmente su questa macchina — una chiave viene inviata solo al fornitore a cui appartiene, mai altrove.",
     settings_model_desc_shared: "Su questo sito il modello di chat è Qwen3.8-27B, che gira sul server dello STFC. Qui non puoi scegliere un altro modello né aggiungere chiavi API. I tuoi messaggi e le strutture allegate vengono inviati al server dello STFC ed eliminati 24 ore dopo il tuo ultimo messaggio, quindi non caricare dati riservati.",
     settings_local_only_heading: "La versione locale, sul tuo computer, offre anche:",
-    settings_local_only_models: "Claude, OpenAI o Gemini con la tua chiave API, oppure Qwen3.8-27B eseguito da Ollama sul tuo computer",
+    settings_local_only_models: "Claude, OpenAI, Gemini o OpenCode Go con la tua chiave API, oppure Qwen3.8-27B eseguito da Ollama sul tuo computer",
     settings_local_only_mp: "La ricerca in Materials Project, con la tua chiave API gratuita",
     settings_local_only_chats: "Conversazioni che restano sul tuo computer finché non le elimini",
     settings_local_version_link: "Scarica la versione locale",
@@ -2151,7 +2155,7 @@ export default function App() {
   // Persisted server-side to ~/.config/goldilocks/config.toml on blur
   // (agent design doc §11.2) via POST /api/credentials -- this state is
   // just what's currently typed into the field, not the source of truth.
-  const [cloudApiKeys, setCloudApiKeys] = useState({ openai: "", anthropic: "", google: "", materials_project: "" });
+  const [cloudApiKeys, setCloudApiKeys] = useState({ openai: "", anthropic: "", google: "", opencode_go: "", materials_project: "" });
   const [credentialStatus, setCredentialStatus] = useState({});
   const [configuredProviders, setConfiguredProviders] = useState({});
   const [computeConnected, setComputeConnected] = useState(false);
@@ -10744,6 +10748,7 @@ export default function App() {
                     {renderCredentialRow("openai", "OpenAI")}
                     {renderCredentialRow("anthropic", "Claude")}
                     {renderCredentialRow("google", "Gemini")}
+                    {renderCredentialRow("opencode_go", "OpenCode Go")}
                     <span className="settings-field-hint">
                       {t("settings_model_key_hint")}
                     </span>
