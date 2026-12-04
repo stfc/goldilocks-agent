@@ -10325,35 +10325,39 @@ export default function App() {
                         />
 
                         <div className="composer-controls">
-                          <div style={{ position: "relative" }} ref={plusRef}>
-                            <button
-                              className={`composer-btn${plusOpen ? " open" : ""}`}
-                              onClick={() => setPlusOpen((open) => !open)}
-                              title="Open actions"
-                              aria-label="Open actions"
-                            >
-                              <GridIcon />
-                            </button>
-                            {plusOpen && (
-                              <div className="plus-menu">
-                                <div className="menu-label">Actions</div>
-                                <div
-                                  className="menu-item"
-                                  onClick={() => {
-                                    setPlusOpen(false);
-                                    setPendingProjectId(projects[0]?.id ?? null);
-                                    setAddToProjectOpen(true);
-                                  }}
-                                >
-                                  <div className="menu-item-icon">📁</div>
-                                  <div className="menu-item-copy">
-                                    <strong>Add to Project</strong>
-                                    <span>Save this chat to a research project</span>
+                          {/* Its only action, Add to Project, needs the
+                              projects the website doesn't have (#193). */}
+                          {!SHARED_DEPLOYMENT && (
+                            <div style={{ position: "relative" }} ref={plusRef}>
+                              <button
+                                className={`composer-btn${plusOpen ? " open" : ""}`}
+                                onClick={() => setPlusOpen((open) => !open)}
+                                title="Open actions"
+                                aria-label="Open actions"
+                              >
+                                <GridIcon />
+                              </button>
+                              {plusOpen && (
+                                <div className="plus-menu">
+                                  <div className="menu-label">Actions</div>
+                                  <div
+                                    className="menu-item"
+                                    onClick={() => {
+                                      setPlusOpen(false);
+                                      setPendingProjectId(projects[0]?.id ?? null);
+                                      setAddToProjectOpen(true);
+                                    }}
+                                  >
+                                    <div className="menu-item-icon">📁</div>
+                                    <div className="menu-item-copy">
+                                      <strong>Add to Project</strong>
+                                      <span>Save this chat to a research project</span>
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                            )}
-                          </div>
+                              )}
+                            </div>
+                          )}
 
                           <button className="composer-btn" onClick={() => fileRef.current?.click()}>
                             <ClipIcon />
@@ -10465,10 +10469,15 @@ export default function App() {
 
                     <div className="composer-hint">
                       Goldilocks prototype · Enter to send · Shift+Enter for new line ·{" "}
-                      <span className="inline-grid-hint" aria-label="grid actions button">
-                        <GridIcon />
-                      </span>{" "}
-                      for actions · pick a tool on the right
+                      {!SHARED_DEPLOYMENT && (
+                        <>
+                          <span className="inline-grid-hint" aria-label="grid actions button">
+                            <GridIcon />
+                          </span>{" "}
+                          for actions ·{" "}
+                        </>
+                      )}
+                      pick a tool on the right
                     </div>
                   </div>
                 </div>

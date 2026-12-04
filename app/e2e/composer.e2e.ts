@@ -30,3 +30,12 @@ test("Periodic Table → Search on a new chat searches and shows the result in F
   await expect(page.locator(".db-group-name")).toHaveText("Si · Fd-3m");
   expect(searched.map((body) => body.formula)).toEqual(["Si"]);
 });
+
+test("the website's composer has no actions button: its Add to Project needs projects", async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator(".composer-text textarea")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open actions" })).toHaveCount(0);
+  await expect(page.getByText("Add to Project")).toHaveCount(0);
+  await expect(page.locator(".composer-hint")).toHaveText(/pick a tool on the right/);
+  await expect(page.locator(".composer-hint")).not.toContainText("for actions");
+});
