@@ -16,7 +16,9 @@ import {
 } from "goldilocks-workbench";
 import "goldilocks-workbench/style.css";
 import { ChatWorkspaces, httpDraftApi } from "./dftDraftSync";
-import { revealFullPageCard, structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
+import { isDftRanking } from "./dftRanking";
+import { structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
+import { DftRankingCard } from "./components/DftRankingCard";
 import { DftReviewCard } from "./components/DftReviewCard";
 import { isDftReview } from "./dftReview";
 import {
@@ -158,6 +160,8 @@ function findModelById(id) {
 // The DFT Workbench tools whose result is a review, shown as a `dft-review`
 // card (#74): dft_set returns the review of the settings it set.
 const REVIEW_TOOLS = new Set(["dft_review", "dft_set"]);
+// Its result is the chat's mMACE ranking card (#201).
+const RANKING_TOOL = "dft_rank_magnetic_orderings";
 
 // Rehydrates one conversation's raw OpenAI-format history (from GET
 // /api/chat/{id}) into the same shape the live SSE path builds `messages`
@@ -165,11 +169,11 @@ const REVIEW_TOOLS = new Set(["dft_review", "dft_set"]);
 // content-less assistant turns -- design doc 12.3: chat never shows raw
 // tool args/results) but also recognizes a past `dft_download_bundle` result
 // and re-inserts its `dft-bundle-ready` card (cc5f0dc), a past review
-// (`REVIEW_TOOLS`) as its `dft-review` card (#74), and a past
-// `get_structure` result as its `fetched-structure` entry (#73: the chat's
-// structure files must survive a reload, since dft_open_structure names
-// them) -- the checkpointer has no concept of either, only the raw tool
-// call/result pair, and OpenAI's
+// (`REVIEW_TOOLS`) as its `dft-review` card (#74), a past mMACE ranking as
+// its `dft-ranking` card (#201), and a past `get_structure` result as its
+// `fetched-structure` entry (#73: the chat's structure files must survive a
+// reload, since dft_open_structure names them) -- the checkpointer has no
+// concept of any of them, only the raw tool call/result pair, and OpenAI's
 // wire format puts the tool's *name* on the preceding assistant message's
 // `tool_calls[]`, not on the tool-role reply itself, so the id needs to be
 // cross-referenced.
@@ -189,7 +193,10 @@ function rehydrateMessages(rawMessages) {
       const added = fetchedStructureMessage(m.file);
       if (added) messages.push(added);
       const toolName = toolNameByCallId.get(m.tool_call_id);
-      if (toolName === "dft_download_bundle" || REVIEW_TOOLS.has(toolName) || toolName === "get_structure") {
+      if (
+        toolName === "dft_download_bundle" || REVIEW_TOOLS.has(toolName) || toolName === RANKING_TOOL ||
+        toolName === "get_structure"
+      ) {
         try {
           const parsed = JSON.parse(m.content);
           if (toolName === "dft_download_bundle" && parsed?.filename) {
@@ -197,6 +204,9 @@ function rehydrateMessages(rawMessages) {
           }
           if (REVIEW_TOOLS.has(toolName) && isDftReview(parsed)) {
             messages.push({ role: "dft-review", review: parsed });
+          }
+          if (toolName === RANKING_TOOL && isDftRanking(parsed)) {
+            messages.push({ role: "dft-ranking", ranking: parsed });
           }
           const fetched = toolName === "get_structure" ? fetchedStructureMessage(parsed) : null;
           if (fetched) messages.push(fetched);
@@ -281,6 +291,7 @@ const TOOL_CALL_TO_UI_TOOL = {
   dft_set: "dft-workbench",
   dft_review: "dft-workbench",
   dft_download_bundle: "dft-workbench",
+  dft_rank_magnetic_orderings: "dft-workbench",
 };
 
 // Beyond DFT's own "Code"/"Machine" pickers are purely decorative context
@@ -3634,6 +3645,12 @@ export default function App() {
               replaceSession(targetSessionId, (current) => ({
                 ...current,
                 messages: [...current.messages, { role: "dft-review", review: payload.result }],
+              }));
+            } else if (payload.tool === RANKING_TOOL && isDftRanking(payload.result)) {
+              // The ranking's values, from core, as a card (#201).
+              replaceSession(targetSessionId, (current) => ({
+                ...current,
+                messages: [...current.messages, { role: "dft-ranking", ranking: payload.result }],
               }));
             } else if (payload.tool === "get_structure") {
               // The fetched structure joins this chat's structure files
@@ -9864,13 +9881,22 @@ export default function App() {
                                 // panel is usually open already (dft_open_structure
                                 // opened it), so only opening that changed nothing.
                                 onOpen={() => openToolFullPage(getToolById("dft-workbench"))}
-                                // The full page at its Magnetic Orderings card,
-                                // where Run mMACE ranks them (#195).
-                                onRankOrderings={() => {
-                                  openToolFullPage(getToolById("dft-workbench"));
-                                  revealFullPageCard("magnetic-orderings-panel");
-                                }}
+                                // Asks the chat, which ranks behind its
+                                // confirmation card (#201, Junwen 2026-12-04).
+                                onRankOrderings={() => void send("Rank the magnetic orderings.")}
                               />
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (message.role === "dft-ranking") {
+                        return (
+                          <div key={`${session?.id}-dft-ranking-${index}`} className="message-row">
+                            <div className="avatar assistant">
+                              <LogoImage alt="Goldilocks logo" />
+                            </div>
+                            <div className="message-content">
+                              <DftRankingCard ranking={message.ranking} />
                             </div>
                           </div>
                         );
