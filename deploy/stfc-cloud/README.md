@@ -193,10 +193,14 @@ docker compose up -d --no-deps agent
 
 ## Verifying
 
-From the STFC network:
+From the STFC network. goldilocks-core starts only when something asks for
+it, such as a visitor opening DFT Workbench, so after the agent is recreated
+`/capabilities` answers 503 `core_unavailable` until then. The `ensure` loop
+starts it and waits until it is ready:
 
 ```bash
 curl -sI https://workbench.goldilocks.ac.uk/ | head -1     # HTTP/1.1 200 OK
+while :; do s=$(curl -s -X POST https://workbench.goldilocks.ac.uk/api/core-server/ensure); echo "$s"; case "$s" in *'"ready"'*|*'"error"'*) break;; esac; sleep 5; done
 curl -s https://workbench.goldilocks.ac.uk/capabilities | python3 -c 'import json,sys; print(json.load(sys.stdin)["core_version"])'
 curl -s https://workbench.goldilocks.ac.uk/api/projects
 # {"detail":"Not available in the shared deployment (no account system)."}
