@@ -20,6 +20,7 @@ import { isDftRanking } from "./dftRanking";
 import { structureInputFor, workbenchStructureChoices } from "./dftWorkbench";
 import { DftRankingCard } from "./components/DftRankingCard";
 import { DftReviewCard } from "./components/DftReviewCard";
+import { ToolsNote } from "./components/ToolsNote";
 import { isDftReview } from "./dftReview";
 import {
   DEFAULT_MLIP_STATE,
@@ -216,8 +217,14 @@ function rehydrateMessages(rawMessages) {
     }
     if (m.role === "assistant" && !m.content) continue;
     // `display` is the bubble text a user message was sent with (an
-    // attached file's name, not its contents), kept by the server.
-    messages.push(m.display ? { role: m.role, content: m.content, display: m.display } : { role: m.role, content: m.content });
+    // attached file's name, not its contents), kept by the server, and
+    // `tools_note` the note of Tools changes it carried for the model (#196).
+    messages.push({
+      role: m.role,
+      content: m.content,
+      ...(m.display ? { display: m.display } : {}),
+      ...(m.tools_note ? { toolsNote: m.tools_note } : {}),
+    });
   }
   return messages;
 }
@@ -3453,6 +3460,9 @@ export default function App() {
     const modelId = selectedModel.id;
 
     try {
+      // A panel edit still waiting to be saved is saved first, so the
+      // server's note of Tools changes includes it (#196).
+      await chatWorkspaces.flush(targetSession.id);
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3721,6 +3731,22 @@ export default function App() {
                 label: payload.label, resolved: null,
               }],
             }));
+          } catch { /* malformed chunk -- skip */ }
+          currentEventType = null;
+          continue;
+        }
+        if (currentEventType === "tools_note") {
+          // What the user changed in the Tools, which the server put ahead
+          // of the message just sent for the model (#196): shown on it.
+          try {
+            const { note } = JSON.parse(data);
+            replaceSession(targetSessionId, (current) => {
+              const messages = [...current.messages];
+              let index = messages.length - 1;
+              while (index >= 0 && messages[index].role !== "user") index -= 1;
+              if (index >= 0) messages[index] = { ...messages[index], toolsNote: note };
+              return { ...current, messages };
+            });
           } catch { /* malformed chunk -- skip */ }
           currentEventType = null;
           continue;
@@ -6458,6 +6484,27 @@ export default function App() {
           padding: 10px 14px;
           max-width: 100%;
           color: var(--text);
+        }
+
+        /* The note of Tools changes a message carried for the model (#196). */
+        .tools-note {
+          margin-top: 4px;
+          font-size: 12px;
+          color: var(--muted);
+        }
+
+        .tools-note > summary {
+          cursor: pointer;
+        }
+
+        .tools-note-text {
+          margin-top: 4px;
+          padding: 8px 10px;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          background: var(--bg-elev);
+          white-space: pre-wrap;
+          line-height: 1.5;
         }
 
         .user-bubble-images {
@@ -9934,6 +9981,7 @@ export default function App() {
                             ) : (
                               <div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{parts.text}</ReactMarkdown></div>
                             )}
+                            {message.role === "user" && message.toolsNote && <ToolsNote note={message.toolsNote} />}
                           </div>
                         </div>
                       );
