@@ -1,7 +1,7 @@
 """DFT Workbench chat tools, run on the agent server (#142).
 
-`dft_open_structure`, `dft_settings`, `dft_set`, `dft_review`,
-`dft_download_bundle` and `dft_magnetic_orderings` mirror the embedded
+`dft_open_structure`, `dft_settings`, `dft_set`, `dft_review` and
+`dft_download_bundle` mirror the embedded
 `goldilocks-workbench` panel's own actions on the chat's draft, which the
 server keeps and the panel replays. See `tool.py`'s module docstring for
 why they moved here from the browser.
@@ -20,7 +20,6 @@ from goldilocks_agent.tools.dft_workbench.tool import (
     TOOL_DISPATCH,
     TOOL_SCHEMA,
     dft_download_bundle,
-    dft_magnetic_orderings,
     dft_open_structure,
     dft_review,
     dft_set,
@@ -35,7 +34,6 @@ __all__ = [
     "TOOL_DISPATCH",
     "TOOL_SCHEMA",
     "dft_download_bundle",
-    "dft_magnetic_orderings",
     "dft_open_structure",
     "dft_review",
     "dft_set",

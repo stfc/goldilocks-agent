@@ -98,10 +98,10 @@ def test_settings_take_only_optional_narrowing() -> None:
     assert "required" not in _parameters("dft_settings")
 
 
-def test_orderings_only_list_never_rank() -> None:
-    # Ranking stays the panel's Run mMACE button (Junwen, 2026-11-16).
-    assert _parameters("dft_magnetic_orderings")["properties"] == {}
-    assert "required" not in _parameters("dft_magnetic_orderings")
+def test_no_tool_lists_or_ranks_magnetic_orderings() -> None:
+    # Ranking stays the panel's Run mMACE button (Junwen, 2026-11-16), and a
+    # spin-polarized review lists the candidates itself (#195).
+    assert not [name for name in TOOL_DISPATCH if "ordering" in name or "rank" in name]
 
 
 # --- The tools on a chat's draft --------------------------------------------
@@ -373,51 +373,121 @@ def test_download_bundle_refuses_while_blocked_then_keeps_the_bundle(
     assert core.bodies("POST /run")[-1]["respond_with"] == "archive"
 
 
-def test_magnetic_orderings_need_a_spin_polarized_calculation(
-    tmp_path, monkeypatch
-) -> None:
+def _spin_polarized_explain() -> dict:
+    """The recorded review, made spin-polarized and ferromagnetic by core's
+    default, as core 0.4.0 reviews bcc Fe or NiO."""
     explain = _fixture("explain")
     magnetic = explain["records"]["magnetic"]
-    polarized = {
+    ordering = {**magnetic["value"]["ordering"], "applied": "fm"}
+    return {
         **explain,
         "records": {
             **explain["records"],
             "magnetic": {
                 **magnetic,
-                "value": {**magnetic["value"], "spin_polarized": True},
+                "value": {
+                    **magnetic["value"],
+                    "spin_polarized": True,
+                    "ordering": ordering,
+                },
+                "field_sources": {
+                    **magnetic["field_sources"],
+                    "magnetic_ordering": "heuristic",
+                },
             },
         },
     }
-    listing = {
+
+
+def _listing(*labels_and_atoms: tuple[str, int]) -> dict:
+    """`POST /magnetic-orderings` as core 0.4.0 answers it: unranked."""
+    return {
         "ranked": False,
         "candidates": [
             {
-                "label": "fm",
-                "formula": "Si8",
-                "natoms": 8,
+                "label": label,
+                "formula": "Si",
+                "natoms": natoms,
                 "energy_per_atom_ev": None,
                 "status": None,
                 "is_recommended": False,
-                "overrides": {"magnetic_ordering": "fm"},
-            },
+                "overrides": {"magnetic_ordering": label},
+            }
+            for label, natoms in labels_and_atoms
         ],
         "warnings": [],
     }
+
+
+def test_a_spin_polarized_review_lists_the_magnetic_orderings(
+    tmp_path, monkeypatch
+) -> None:
+    """#195: the chat shows the candidates without relying on the model to
+    ask for them. A non-magnetic review costs no extra core call."""
     core = FakeCore(
-        **{"POST /magnetic-orderings": lambda body: httpx.Response(200, json=listing)}
+        **{
+            "POST /magnetic-orderings": lambda body: httpx.Response(
+                200, json=_listing(("fm", 8), ("afm-1", 16))
+            )
+        }
     )
 
     async def scenario(call, events, db):
         await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
-        with pytest.raises(ValueError, match="isn't spin-polarized"):
-            await call("dft_magnetic_orderings")
-        core.answers["POST /explain"] = lambda body: httpx.Response(200, json=polarized)
-        return await call("dft_magnetic_orderings")
+        plain = await call("dft_review")
+        assert core.bodies("POST /magnetic-orderings") == []
+        core.answers["POST /explain"] = lambda body: httpx.Response(
+            200, json=_spin_polarized_explain()
+        )
+        return (
+            plain,
+            await call("dft_review"),
+            await call("dft_set", values={"walltime_h": 24}),
+        )
 
-    result = _chat(tmp_path, monkeypatch, core)(scenario)
-    assert result["candidates"][0]["label"] == "fm"
-    # The candidates' override values stay with core and the panel.
-    assert "magnetic_ordering" not in json.dumps(result)
+    plain, review, changed = _chat(tmp_path, monkeypatch, core)(scenario)
+    assert "magnetic_orderings" not in plain
+    assert review["magnetic_orderings"] == {
+        "applied": "fm",
+        "source": "heuristic",
+        "candidates": [
+            {"label": "fm", "formula": "Si", "natoms": 8},
+            {"label": "afm-1", "formula": "Si", "natoms": 16},
+        ],
+    }
+    # dft_set returns the new review, orderings included.
+    assert changed["magnetic_orderings"] == review["magnetic_orderings"]
+    # The structure's own listing, of the chat's file.
+    assert core.bodies("POST /magnetic-orderings")[0] == {
+        **STRUCTURE,
+        "structure_format": "cif",
+    }
+
+
+def test_a_listing_core_fails_leaves_the_review_with_the_reason(
+    tmp_path, monkeypatch
+) -> None:
+    core = FakeCore(
+        **{
+            "POST /explain": lambda body: httpx.Response(
+                200, json=_spin_polarized_explain()
+            ),
+            "POST /magnetic-orderings": lambda body: httpx.Response(
+                500, json={"error": {"kind": "internal", "message": "spinforge"}}
+            ),
+        }
+    )
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        return await call("dft_review")
+
+    review = _chat(tmp_path, monkeypatch, core)(scenario)
+    assert review["records"]["magnetic"]["value"]["spin_polarized"] is True
+    orderings = review["magnetic_orderings"]
+    assert orderings["applied"] == "fm"
+    assert "candidates" not in orderings
+    assert "internal: spinforge" in orderings["error"]
 
 
 def test_a_structure_core_refuses_leaves_the_draft_as_it_was(

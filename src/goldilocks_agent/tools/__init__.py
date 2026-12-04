@@ -28,6 +28,8 @@ them, so the chat can read and change every setting the panel shows. On
 2026-11-16 all six moved to the server (#142): they change the chat's own
 draft there and call goldilocks-core over HTTP, and the panel replays the
 draft -- still one state, now kept by the server, testable without a page.
+On 2026-12-04 `dft_magnetic_orderings` went: a spin-polarized review lists
+the orderings itself (#195).
 
 This module is the single place `graph.py` reads tools from -- it never
 reaches into a specific Tool's internals, so adding a new Tool later is "add

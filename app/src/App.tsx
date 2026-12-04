@@ -281,7 +281,6 @@ const TOOL_CALL_TO_UI_TOOL = {
   dft_set: "dft-workbench",
   dft_review: "dft-workbench",
   dft_download_bundle: "dft-workbench",
-  dft_magnetic_orderings: "dft-workbench",
 };
 
 // Beyond DFT's own "Code"/"Machine" pickers are purely decorative context
