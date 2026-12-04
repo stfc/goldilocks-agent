@@ -27,6 +27,7 @@ from goldilocks_agent.tools.dft_workbench import (
     ORIGIN_AUDITED,
     TOOL_DISPATCH,
     TOOL_SCHEMA,
+    ranking,
 )
 from goldilocks_agent.tools.dft_workbench.bundles import bundle_path
 
@@ -50,13 +51,14 @@ def test_every_tool_works_on_the_chat_itself() -> None:
     assert schema_names == set(TOOL_DISPATCH) == CONTEXT_TOOLS
 
 
-def test_nothing_needs_a_confirmation_card() -> None:
-    # Unlike MLIP Playground's real local compute, none of these are
-    # consequential *to the user's machine* on their own -- the browser
-    # already forces a genuine click on the Download button before anything
-    # lands on disk (tool.py's CONFIRMATION_REQUIRED comment, 2026-09-25).
-    assert not CONFIRMATION_REQUIRED
-    assert not CONFIRMATION_LABELS
+def test_only_the_ranking_needs_a_confirmation_card() -> None:
+    # The ranking runs mMACE on core's GPU queue (#201), as MLIP Playground's
+    # runs do. Nothing else here is consequential until the user clicks a
+    # Download button, which browsers already force to be a direct click
+    # (tool.py's CONFIRMATION_REQUIRED comment, 2026-09-25).
+    assert {"dft_rank_magnetic_orderings"} == CONFIRMATION_REQUIRED
+    assert set(CONFIRMATION_LABELS) == CONFIRMATION_REQUIRED
+    assert "mMACE" in CONFIRMATION_LABELS["dft_rank_magnetic_orderings"]({})
 
 
 def test_review_and_download_bundle_take_no_parameters() -> None:
@@ -98,10 +100,12 @@ def test_settings_take_only_optional_narrowing() -> None:
     assert "required" not in _parameters("dft_settings")
 
 
-def test_no_tool_lists_or_ranks_magnetic_orderings() -> None:
-    # Ranking stays the panel's Run mMACE button (Junwen, 2026-11-16), and a
-    # spin-polarized review lists the candidates itself (#195).
-    assert not [name for name in TOOL_DISPATCH if "ordering" in name or "rank" in name]
+def test_the_only_ordering_tool_ranks_and_takes_no_parameters() -> None:
+    # A spin-polarized review lists the candidates itself (#195); the chat
+    # ranks them, behind a confirmation, on the open structure (#201).
+    orderings = [name for name in TOOL_DISPATCH if "ordering" in name or "rank" in name]
+    assert orderings == ["dft_rank_magnetic_orderings"]
+    assert _parameters("dft_rank_magnetic_orderings")["properties"] == {}
 
 
 # --- The tools on a chat's draft --------------------------------------------
@@ -488,6 +492,167 @@ def test_a_listing_core_fails_leaves_the_review_with_the_reason(
     assert orderings["applied"] == "fm"
     assert "candidates" not in orderings
     assert "internal: spinforge" in orderings["error"]
+
+
+def _ranking_core(*statuses: dict, **answers) -> FakeCore:
+    """A core whose spin-polarized review gets ranked: the job is queued,
+    then answers `statuses` in turn, the last one for good."""
+    queue = list(statuses)
+
+    def status(body):
+        return httpx.Response(200, json=queue.pop(0) if len(queue) > 1 else queue[0])
+
+    return FakeCore(
+        **{
+            "POST /explain": lambda body: httpx.Response(
+                200, json=_spin_polarized_explain()
+            ),
+            "POST /magnetic-orderings/rank": lambda body: httpx.Response(
+                202, json={"job_id": "j1", "state": "queued", "position": 1}
+            ),
+            "GET /magnetic-orderings/rank/j1": status,
+            "DELETE /magnetic-orderings/rank/j1": lambda body: httpx.Response(204),
+            **answers,
+        }
+    )
+
+
+# NiO as core 0.4.0 ranks it (2026-12-04, staging): afm-1 lowest.
+NIO_REPORT = {
+    "ranked": True,
+    "candidates": [
+        {
+            "label": "fm",
+            "formula": "NiO",
+            "natoms": 2,
+            "energy_per_atom_ev": -5.944782848796798,
+            "status": "ok",
+            "is_recommended": False,
+            "overrides": {"magnetic_ordering": "fm"},
+        },
+        {
+            "label": "afm-1",
+            "formula": "NiO",
+            "natoms": 4,
+            "energy_per_atom_ev": -5.954883023288505,
+            "status": "ok",
+            "is_recommended": True,
+            "overrides": {"magnetic_ordering": "afm-1"},
+        },
+        {
+            "label": "afm-2",
+            "formula": "NiO",
+            "natoms": 4,
+            "energy_per_atom_ev": -5.954148787870595,
+            "status": "ok",
+            "is_recommended": False,
+            "overrides": {"magnetic_ordering": "afm-2"},
+        },
+    ],
+    "warnings": [],
+}
+
+
+def test_the_ranking_runs_cores_job_to_the_end_and_shows_its_progress(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(ranking, "POLL_SECONDS", 0)
+    core = _ranking_core(
+        {"job_id": "j1", "state": "running", "progress": None},
+        {"job_id": "j1", "state": "running", "progress": {"done": 1, "total": 3}},
+        {"job_id": "j1", "state": "done", "report": NIO_REPORT},
+    )
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        return await call("dft_rank_magnetic_orderings"), events
+
+    result, events = _chat(tmp_path, monkeypatch, core)(scenario)
+    assert result["applied"] == "fm"
+    # Lowest energy first, each with how far above the lowest it is.
+    assert [
+        (c["label"], c["relative_mev_per_atom"], c["is_recommended"])
+        for c in result["candidates"]
+    ] == [("afm-1", 0.0, True), ("afm-2", 0.7, False), ("fm", 10.1, False)]
+    assert result["candidates"][0]["energy_per_atom_ev"] == -5.954883023288505
+    # The candidates' override values stay with core and the panel.
+    assert "overrides" not in json.dumps(result)
+    # The structure ranked is the chat's own file.
+    assert core.bodies("POST /magnetic-orderings/rank") == [
+        {**STRUCTURE, "structure_format": "cif"}
+    ]
+    labels = [e["label"] for e in events if e["type"] == "tool_status"]
+    assert labels[-3:] == [
+        "mMACE ranking: queued, 1 ranking ahead",
+        "mMACE ranking: listing the candidates...",
+        "mMACE ranking: candidate 2 of 3...",
+    ]
+
+
+def test_the_ranking_needs_a_spin_polarized_calculation(tmp_path, monkeypatch) -> None:
+    core = _ranking_core(
+        {"job_id": "j1", "state": "done", "report": NIO_REPORT},
+        **{"POST /explain": lambda body: httpx.Response(200, json=_fixture("explain"))},
+    )
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        with pytest.raises(ValueError, match="isn't spin-polarized"):
+            await call("dft_rank_magnetic_orderings")
+
+    _chat(tmp_path, monkeypatch, core)(scenario)
+    assert core.bodies("POST /magnetic-orderings/rank") == []
+
+
+def test_a_ranking_core_fails_is_the_tools_error(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(ranking, "POLL_SECONDS", 0)
+    core = _ranking_core(
+        {
+            "job_id": "j1",
+            "state": "failed",
+            "error": {"kind": "ranking_failed", "message": "mMACE ran out of memory"},
+        }
+    )
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        with pytest.raises(ValueError, match="failed: mMACE ran out of memory"):
+            await call("dft_rank_magnetic_orderings")
+
+    _chat(tmp_path, monkeypatch, core)(scenario)
+
+
+def test_stopping_a_ranking_cancels_cores_job(tmp_path, monkeypatch) -> None:
+    """The user's Stop cancels the chat's request, and with it the tool: the
+    job goes too, rather than holding the GPU queue until core drops it."""
+    monkeypatch.setattr(ranking, "POLL_SECONDS", 0.01)
+    core = _ranking_core({"job_id": "j1", "state": "running", "progress": None})
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        running = asyncio.create_task(call("dft_rank_magnetic_orderings"))
+        while not core.bodies("GET /magnetic-orderings/rank/j1"):
+            await asyncio.sleep(0.01)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+    _chat(tmp_path, monkeypatch, core)(scenario)
+    assert core.bodies("DELETE /magnetic-orderings/rank/j1") == [None]
+
+
+def test_a_ranking_past_the_time_limit_is_cancelled(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(ranking, "POLL_SECONDS", 0)
+    monkeypatch.setattr(ranking, "TIME_LIMIT_SECONDS", 0)
+    core = _ranking_core({"job_id": "j1", "state": "running", "progress": None})
+
+    async def scenario(call, events, db):
+        await call("dft_open_structure", file_name=STRUCTURE["structure_name"])
+        with pytest.raises(ValueError, match="took longer than"):
+            await call("dft_rank_magnetic_orderings")
+
+    _chat(tmp_path, monkeypatch, core)(scenario)
+    assert core.bodies("DELETE /magnetic-orderings/rank/j1") == [None]
 
 
 def test_a_structure_core_refuses_leaves_the_draft_as_it_was(

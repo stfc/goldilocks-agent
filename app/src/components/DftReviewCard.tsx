@@ -1,6 +1,7 @@
 // The chat's compact card for a dft_review (#74): what dftReview.ts reads out
 // of the review, with a link to DFT Workbench's own cards for the rest, and
-// for other magnetic orderings a link to the card that ranks them (#195).
+// for other magnetic orderings (#195) a button that asks the chat to rank
+// them (#201).
 
 import { type DftReview, hasOtherOrderings, reviewRows, reviewTitle } from "../dftReview";
 

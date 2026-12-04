@@ -97,8 +97,8 @@ TOOL_DISPATCH: dict[str, Callable[..., Awaitable]] = {
     **_MLIP_DISPATCH,
     **_DFT_DISPATCH,
 }
-# structure_search/DFT Workbench have no confirmation-required tools --
-# only MLIP Playground contributes to these two sets so far.
+# MLIP Playground's runs and DFT Workbench's mMACE ranking (#201) need the
+# user's confirmation; structure_search's tools don't.
 CONFIRMATION_REQUIRED_TOOLS: set[str] = {
     *_MLIP_CONFIRMATION_REQUIRED,
     *_DFT_CONFIRMATION_REQUIRED,

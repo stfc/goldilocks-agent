@@ -37,9 +37,9 @@
 >   （ruff 的 banned-api 规则、`tests/test_core_pin.py`）。`pyproject.toml` 里的 `mcp` 依赖没有代码用到，Junwen 2026-11-17 定保留。
 > - **六张 Tool 卡**：
 >   - Find in Databases ✅；
->   - DFT Workbench ✅：内嵌 core 的 Workbench；聊天有五个**在服务端执行**的工具：`dft_open_structure`、`dft_settings`、`dft_set`、
->     `dft_review`、`dft_download_bundle`，见 12.5 的 2026-11-12 补注。自旋极化的 review 会附上磁序候选（只列出，不排序），
->     `dft_magnetic_orderings` 已删除，见 12.5 的 2026-12-04 补注（#195）；
+>   - DFT Workbench ✅：内嵌 core 的 Workbench；聊天有六个**在服务端执行**的工具：`dft_open_structure`、`dft_settings`、`dft_set`、
+>     `dft_review`、`dft_download_bundle`、`dft_rank_magnetic_orderings`，见 12.5 的 2026-11-12 补注。自旋极化的 review 会附上磁序候选，
+>     `dft_magnetic_orderings` 已删除（#195）；用户在确认卡片上同意后，聊天用 mMACE 排序（#201）。两条都见 12.5 的 2026-12-04 补注；
 >   - MLIP Playground 线上、本地都提供（2026-12-01 起，#160，线上跑在 A100 上、有显存预算，见十二节的 2026-12-01 补注）；
 >     AiiDAlab-QE（原名 AiiDA）**只在本地版提供**（十二节的 2026-11-09 补注），还没有后端（#84）；
 >   - Post Analysis 只做了声子可视化；Beyond DFT 哪里都没开放。
@@ -1645,7 +1645,7 @@ README 写明 Ollama 装在宿主机、不进容器（2026-09-25 实测 Docker D
 - **e2e**：`app/e2e/chat-dft.e2e.ts` 两例，跑在真实 core 和 qwen 上：
   - "PHONON" 之后，`/explain` 的 task 变成 phonon 系列，review 卡片和全页 Workbench 的 Task 下拉框也跟着变；
   - "Set the walltime to 24 hours." 之后，`/explain` 的 `overrides.walltime_h` 是 24，面板 Job 组的 walltime 输入框也显示 24。
-- **2026-11-16 补（Junwen）**：#137 先于 #142 合并，网站上的聊天先能改设置。执行器仍在浏览器里，#142 第 2 阶段再搬到服务器。合并前做了一处改动：`dft_magnetic_orderings` 只列构型，不排序，`rank` 参数去掉。用户在面板卡片里点 Run mMACE 排出的结果，会随下一次列出一起返回；用户选定的构型，用 `dft_set({"magnetic_ordering": <label>})` 设置。原因有三：排序不是改参数；排序会占用共享 GPU 好几分钟；网站上的聊天本来就不该跑长循环。本地版由服务器提交、轮询排序任务，放在 #142 第 3 阶段，作为本地 agent 的第一个闭环（#138）。整体方向见 11-16 的计划：网站是能改参数的聊天机器人，本地版才是带循环的 agent。
+- **2026-11-16 补（Junwen）**：#137 先于 #142 合并，网站上的聊天先能改设置。执行器仍在浏览器里，#142 第 2 阶段再搬到服务器。合并前做了一处改动：`dft_magnetic_orderings` 只列构型，不排序，`rank` 参数去掉。用户在面板卡片里点 Run mMACE 排出的结果，会随下一次列出一起返回；用户选定的构型，用 `dft_set({"magnetic_ordering": <label>})` 设置。原因有三：排序不是改参数；排序会占用共享 GPU 好几分钟；网站上的聊天本来就不该跑长循环。本地版由服务器提交、轮询排序任务，放在 #142 第 3 阶段，作为本地 agent 的第一个闭环（#138）。整体方向见 11-16 的计划：网站是能改参数的聊天机器人，本地版才是带循环的 agent。**2026-12-04 推翻"聊天不排序"**：用户在确认卡片上同意后，网站和本地的聊天都能排序，见 12.5 的 #201 补注。
 
 ### 12.3 ★★ 已定（2026-09-15）：聊天区与右侧面板怎么分工
 
@@ -1889,7 +1889,7 @@ Junwen 提出：面板里的每个选择框都应该能通过聊天来改，DFT 
   - `client_tool_call`、`dispatchDftTool`、`keepBundle`/`saveBundle`、`dftSettings.ts` 都删掉了。确认卡片现在是唯一的 interrupt。
   - `dft_magnetic_orderings` 只列构型：服务器看不到用户在面板上排出的结果，要等 core#298。
   - `DB_PATH` 从 `graph.py` 挪到 `store.py`（否则 graph → tools → store → graph 循环导入）。
-- **阶段 3**：本地版由服务器提交和轮询 core 的排序任务（`POST /magnetic-orderings/rank` → 轮询，120 秒内必须查一次，否则 core 丢弃任务；到 15 分钟上限就 `DELETE`），带进度。
+- **阶段 3**：本地版由服务器提交和轮询 core 的排序任务（`POST /magnetic-orderings/rank` → 轮询，120 秒内必须查一次，否则 core 丢弃任务；到 15 分钟上限就 `DELETE`），带进度。2026-12-04 起由 `dft_rank_magnetic_orderings` 做，网站也有，要用户先确认（#201）。
 - **已知代价**：
   - LLM 改完 draft 后，面板会对同一份 draft 再算一次 explain（core 是确定性的，结果一致）；
   - 聊天里排出的磁序要等 goldilocks-core#298 才会出现在面板上；
@@ -1921,6 +1921,22 @@ Junwen 提出：面板里的每个选择框都应该能通过聊天来改，DFT 
   - 删掉 `dft_magnetic_orderings`：review 已经返回同样的候选，它也是先调 `/explain` 再调 `/magnetic-orderings`，留着就是两条路径。
 - **只拿 prompt 不行**：qwen3.8 会跳过 prompt 只描述、没要求的工具。所以候选由服务器带回，不靠模型记得去调。
 - 评测 M8（bcc Fe，core 0.4.0 录下的 `explain-fe.json`）：qwen3.8 3/3，回答点出 fm 和 afm-1，指向 mMACE 排序，没有调工具。
+
+#### ★★ 2026-12-04 补：用户确认后，聊天用 mMACE 排序磁序（#201），推翻 11-16 的"聊天不排序"
+
+- **起因**：#195 之后聊天能列出磁序，但要比能量，用户还得离开聊天，去面板的 Magnetic Orderings 卡片点 Run mMACE。模型看不到排序结果，帮不了用户选。Junwen 提出：用户应该能在聊天里同意排序，并看到结果。
+- **决定（Junwen）**：
+  - 新工具 `dft_rank_magnetic_orderings`，没有参数，放进 `CONFIRMATION_REQUIRED`。运行前聊天里先出确认卡片，和 MLIP Playground 一样。不选"review 卡片的按钮直接在浏览器里排"，因为那样模型拿不到结果。
+  - 用户同意后，服务器提交 core 的排序任务（`core_api.submit_ranking`），每 2 秒查一次。排队位置和进度写在聊天的状态行上。每次查询都发一行状态，不管有没有变：网站上 nginx 的读超时是 60 秒，排队时靠这些状态行保持流不断。用户点 Stop 或超过 15 分钟，就 `DELETE` 任务。
+  - 结果交给模型，也在聊天里显示成卡片：按能量从低到高，每个候选的原子数、每原子能量、比最低的高多少（meV/atom）、core 是否推荐，以及当前用的是哪个。值都来自 core（#74）。
+  - review 卡片上的 Rank orderings 按钮改成以用户名义发一句 "Rank the magnetic orderings."，排序在聊天里跑，经过同一张确认卡片，模型也看得到结果。聊天里只有这一条排序路径。
+  - prompt：自旋极化的 review 之后，提议用 mMACE 排序；用户同意或要求时才调用；排完说 core 推荐哪个，说明 mMACE 是快速的机器学习估计，不是 DFT，再问用哪个；只用 `dft_set` 设用户选的那个。
+- **11-16 的三条理由**：
+  - "排序不是改参数"：确认卡片解决了，用户不同意什么都不跑；
+  - "占用共享 GPU"：和面板的 Run mMACE 走同一个 core 排序队列，花的 GPU 一样；
+  - "网站上的聊天不该跑长循环"：这是一次有上限的任务，不是循环。用户点 Stop 或到 15 分钟就取消。
+- **已知缺口**：core#298 之前，聊天里排出的结果不会出现在面板的 Magnetic Orderings 卡片上。
+- 评测 M9–M11（bcc Fe）：用户同意后调排序工具；排完点出 core 的推荐、不调 `dft_set`；用户拒绝后不调工具。qwen3.8 各 3/3。
 
 ### 12.6 ★★ 已定（2026-09-15）：MODE 是会话上的可变字段，不是创建时钉死的属性
 

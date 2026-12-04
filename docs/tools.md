@@ -69,8 +69,11 @@ For a spin-polarized calculation it also shows the magnetic ordering in use
 (ferromagnetic unless you set another) and the other possible orderings,
 antiferromagnetic (afm-<n>) and ferrimagnetic (fim-<n>)
 ([how they are found](https://stfc.github.io/goldilocks-core/science/#magnetic-orderings)).
-Its **Rank orderings** button opens the Magnetic Orderings card, where Run
-mMACE ranks them. Then, for example:
+Its **Rank orderings** button, or "rank the orderings", asks the chat to rank
+them by energy with mMACE, a machine-learned potential. You approve the
+ranking in a card first; the result, with goldilocks-core's recommendation,
+appears as a card in the chat (the panel's Magnetic Orderings card doesn't
+show it yet). Then, for example:
 
 - "do a phonon calculation", "walltime 24 hours", "use cold smearing": the
   chat changes the setting, and the panel shows the change;

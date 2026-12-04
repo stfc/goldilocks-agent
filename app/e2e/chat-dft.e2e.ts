@@ -138,10 +138,11 @@ test("a structure the chat opens while the Tools overview shows is open in the W
 });
 
 // #195: a spin-polarized review lists the magnetic orderings core finds for
-// the structure, in the card, and its button opens the Workbench at the card
-// that ranks them with mMACE. bcc Fe: ferromagnetic by default, with one
-// antiferromagnetic candidate.
-test("a magnetic structure's review card lists its orderings and opens the card that ranks them", async ({ page }) => {
+// the structure, in the card. #201: its button asks the chat to rank them,
+// which waits for the user's approval in a confirmation card, then shows
+// core's mMACE ranking in a card. bcc Fe: ferromagnetic by default and
+// lowest, with one antiferromagnetic candidate.
+test("a magnetic structure's orderings are listed, then ranked in the chat once the user approves", async ({ page }) => {
   await openApp(page);
   await send(page, "Open this structure in DFT Workbench and review it.", [fixture("Fe_bcc.cif")]);
 
@@ -149,6 +150,20 @@ test("a magnetic structure's review card lists its orderings and opens the card 
   await expect(card).toContainText("spin-polarized");
   await expect(card.locator("tr", { hasText: "Magnetic ordering" })).toContainText("fm");
   await expect(card.locator("tr", { hasText: "Other orderings" })).toContainText("afm-1 (2 atoms)");
+
   await card.getByRole("button", { name: "Rank orderings" }).click();
-  await expect(page.locator(".tools-fullpage #magnetic-orderings-panel")).toBeInViewport({ timeout: 60_000 });
+  const confirmation = page.locator(".confirmation-card", { hasText: "mMACE" });
+  await expect(confirmation).toBeVisible({ timeout: 9 * 60_000 });
+  await expect(page.locator(".review-card", { hasText: "mMACE ranking" })).toHaveCount(0);
+  await confirmation.getByRole("button", { name: "Run it" }).click();
+  await page.locator("button.stop-btn").waitFor({ state: "visible", timeout: 30_000 }).catch(() => {});
+  await page.locator("button.stop-btn").waitFor({ state: "detached", timeout: 9 * 60_000 });
+
+  const ranking = page.locator(".review-card", { hasText: "mMACE ranking" });
+  // A row by its ordering's exact label: "afm-1" contains "fm".
+  const row = (label: string) =>
+    ranking.locator("tr").filter({ has: page.getByRole("rowheader", { name: label, exact: true }) });
+  await expect(row("fm")).toContainText("lowest");
+  await expect(row("fm")).toContainText("Recommended");
+  await expect(row("afm-1")).toContainText("meV/atom");
 });

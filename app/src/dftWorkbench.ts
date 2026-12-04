@@ -69,27 +69,3 @@ export function workbenchStructureChoices(
     }),
   };
 }
-
-// Scrolls the full-page Workbench's card `id` into view once it is there:
-// the Magnetic Orderings card ("magnetic-orderings-panel") shows only after
-// the Workbench has reviewed a spin-polarized draft (#195). Looks inside
-// the full page only, never at a card the side panel had open. Gives up
-// after `timeoutMs`; the returned function stops it sooner.
-export function revealFullPageCard(id: string, timeoutMs = 30_000): () => void {
-  const reveal = () => {
-    const card = document.querySelector(`.tools-fullpage #${CSS.escape(id)}`);
-    card?.scrollIntoView({ block: "start" });
-    return card !== null;
-  };
-  if (reveal()) return () => {};
-  const observer = new MutationObserver(() => {
-    if (reveal()) stop();
-  });
-  const timer = window.setTimeout(stop, timeoutMs);
-  function stop() {
-    observer.disconnect();
-    window.clearTimeout(timer);
-  }
-  observer.observe(document.body, { childList: true, subtree: true });
-  return stop;
-}

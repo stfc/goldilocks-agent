@@ -43,14 +43,14 @@ def _recorded_core(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404, json={"error": {"kind": "not_found", "message": route}})
 
 
-def _make_client(tmp_path, monkeypatch):
+def _make_client(tmp_path, monkeypatch, core=_recorded_core):
     monkeypatch.setenv("GOLDILOCKS_AGENT_MODEL", "not-a-real-provider/nope")
     monkeypatch.setattr("goldilocks_agent.store.DB_PATH", tmp_path / "goldilocks.db")
     monkeypatch.setattr(
         "goldilocks_agent.server.CoreApi",
         lambda: CoreApi(
             "http://core.test",
-            transport=httpx.MockTransport(_recorded_core),
+            transport=httpx.MockTransport(core),
             ensure_running=lambda: {"status": "ready"},
         ),
     )
@@ -204,6 +204,90 @@ def test_each_tool_call_gets_its_status_when_it_starts(tmp_path, monkeypatch) ->
     assert "records" in review["result"]
     assert ("text", "Reviewed.") in frames
     assert runs == [{"formula": "Si"}]
+
+
+def _ranking_core(ranked: list[str]):
+    """The recorded core, reviewing a spin-polarized calculation and ranking
+    its orderings at once; each ranking it is asked for goes to `ranked`."""
+
+    def core(request: httpx.Request) -> httpx.Response:
+        route = f"{request.method} {request.url.path}"
+        if route == "POST /explain":
+            explain = _fixture("explain")
+            explain["records"]["magnetic"]["value"]["spin_polarized"] = True
+            return httpx.Response(200, json=explain)
+        if route == "POST /magnetic-orderings/rank":
+            ranked.append(route)
+            return httpx.Response(202, json={"job_id": "j1", "state": "running"})
+        if route == "GET /magnetic-orderings/rank/j1":
+            report = {
+                "ranked": True,
+                "candidates": [
+                    {"label": "fm", "natoms": 8, "energy_per_atom_ev": -5.0},
+                    {"label": "afm-1", "natoms": 8, "energy_per_atom_ev": -5.01},
+                ],
+                "warnings": [],
+            }
+            return httpx.Response(200, json={"state": "done", "report": report})
+        return _recorded_core(request)
+
+    return core
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_the_chat_ranks_magnetic_orderings_only_once_the_user_approves(
+    tmp_path, monkeypatch, approved
+) -> None:
+    """#201: the ranking waits behind a confirmation card. Declined, core is
+    never asked to rank; approved, it ranks, and the browser gets the
+    result for the chat's card."""
+    from goldilocks_agent.tools.dft_workbench import ranking
+
+    monkeypatch.setattr(ranking, "POLL_SECONDS", 0)
+    structure = _fixture("structure")
+    attached = (
+        f"[Attached file: {structure['structure_name']}]\n"
+        f"```cif\n{structure['structure_content']}```"
+    )
+    ranked: list[str] = []
+    with _make_client(tmp_path, monkeypatch, core=_ranking_core(ranked)) as client:
+        _stub_litellm(
+            monkeypatch,
+            batch=[
+                (
+                    "dft_open_structure",
+                    json.dumps({"file_name": structure["structure_name"]}),
+                ),
+                ("dft_rank_magnetic_orderings", "{}"),
+            ],
+        )
+        message = {"role": "user", "content": f"Rank the orderings.\n\n{attached}"}
+        first = _events(
+            client.post("/api/chat", json={"thread_id": "t", "message": message}).text
+        )
+        card = next(data for event, data in first if event == "confirmation_needed")
+        assert card["tool"] == "dft_rank_magnetic_orderings"
+        assert "mMACE" in card["label"]
+        assert ranked == []
+        resumed = _events(
+            client.post(
+                "/api/chat",
+                json={"thread_id": "t", "resume": {"approved": approved}},
+            ).text
+        )
+
+    result = next(
+        data["result"]
+        for event, data in resumed
+        if event == "tool_result" and data["tool"] == "dft_rank_magnetic_orderings"
+    )
+    if approved:
+        assert ranked == ["POST /magnetic-orderings/rank"]
+        assert [c["label"] for c in result["candidates"]] == ["afm-1", "fm"]
+    else:
+        assert ranked == []
+        assert "declined" in result["error"]
+    assert ("text", "Reviewed.") in resumed
 
 
 def test_local_build_resume_runs_on_the_selected_model(tmp_path, monkeypatch) -> None:

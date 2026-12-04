@@ -131,7 +131,7 @@ export function reviewRows(review: DftReview): ReviewRow[] {
 }
 
 /** Whether the review lists orderings other than the one applied: the
- * ones the user can rank with mMACE in DFT Workbench. */
+ * ones the chat can rank with mMACE (#201). */
 export function hasOtherOrderings(review: DftReview): boolean {
   const orderings = review.magnetic_orderings;
   return Boolean(orderings && !orderings.error && otherOrderings(orderings).length);
