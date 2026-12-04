@@ -3,9 +3,16 @@
 // dftDraftSync.ts keeps each chat's Workspace in step with its draft there,
 // and the panel opens a chat's structure file with `structureInputFor` --
 // the inline tab from its own picker, the full page from core's Structure
-// card (`workbenchStructureChoices`).
+// card (`workbenchStructureChoices`). Each chat's Workbench names the chat
+// to the agent server (`chatCoreFetch`, `chatArchiveSink`), for the chat
+// model's note of what the user did in the panel (#196).
 
-import type { StructureChoices, Workspace } from "goldilocks-workbench";
+import {
+  saveArchiveToBrowser,
+  type ArchiveDownload,
+  type StructureChoices,
+  type Workspace,
+} from "goldilocks-workbench";
 import type { ChatStructure } from "./utils/structureFiles";
 
 // Settles with `promise`, or rejects with the abort reason as soon as
@@ -67,5 +74,38 @@ export function workbenchStructureChoices(
       const input = structureInputFor(file);
       return { name: input.structure_name, content: input.structure_content, format: input.structure_format };
     }),
+  };
+}
+
+// The header the agent server's proxy to core reads a Workbench request's
+// chat from (server.py's CORE_PROXY_CHAT_HEADER); it isn't forwarded to core.
+const CHAT_HEADER = "X-Goldilocks-Chat";
+
+// A fetch for chat `chatId`'s Workbench that names the chat on every request
+// to core: the server's proxy then notes an mMACE ranking the panel ran for
+// the chat model (#196).
+export function chatCoreFetch(chatId: string, fetcher: typeof fetch = (...args) => fetch(...args)): typeof fetch {
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set(CHAT_HEADER, chatId);
+    return fetcher(input, { ...init, headers });
+  };
+}
+
+// Chat `chatId`'s Workbench Download: saves the file, then tells the agent
+// server its name for the chat model's note (#196). Only the browser sees a
+// download: the panel saves the preview it already fetched.
+export function chatArchiveSink(
+  chatId: string,
+  save: (archive: ArchiveDownload) => void = saveArchiveToBrowser,
+  fetcher: typeof fetch = (...args) => fetch(...args),
+): (archive: ArchiveDownload) => void {
+  return (archive) => {
+    save(archive);
+    void fetcher(`/api/chat/${encodeURIComponent(chatId)}/dft/downloads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: archive.filename }),
+    }).catch(() => {});
   };
 }

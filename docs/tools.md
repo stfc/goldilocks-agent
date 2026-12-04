@@ -23,6 +23,13 @@ on your own computer or cluster. For example:
 The chat does one step at a time: after each result it suggests a next step,
 and you choose. It never starts a calculation you didn't ask for.
 
+What you do in a Tool's own panel reaches the chat with your next message: a
+structure, task or setting you change in DFT Workbench, a file you download
+or an mMACE ranking you run there, an MLIP Playground run, a Find in
+Databases search. The chat tells the assistant what you did since its last
+reply. That message then shows a collapsed line, "What you did in the Tools,
+sent with this message"; open it to read exactly what the assistant was told.
+
 ## Find in Databases
 
 **What it does.** Searches Materials Project, Materials Cloud, NOMAD and
@@ -86,12 +93,6 @@ The chat only sets values you give it. Everything else comes from
 goldilocks-core, never from the model.
 [How settings are chosen](https://stfc.github.io/goldilocks-core/science/)
 explains goldilocks-core's choices.
-
-What you change in the panel yourself (a structure, the task, a setting)
-reaches the chat with your next message: the chat tells the assistant what
-changed since its last reply. That message then shows a collapsed line,
-"Your changes in the Tools, sent with this message"; open it to read exactly
-what the assistant was told.
 
 **Where.** Both.
 
