@@ -5315,6 +5315,8 @@ export default function App() {
           align-items: center;
           gap: 10px;
           flex-wrap: nowrap;
+          color: inherit;
+          text-decoration: none;
           /* Without min-width: 0, a flex item's minimum size defaults to its
              content's intrinsic width -- with the nowrap text below, that's
              the full, untruncated label, which at a small dragged-down
@@ -9489,16 +9491,25 @@ export default function App() {
           className="top-header-left"
           style={{ width: sbOpen ? sidebarWidth : 100 }}
         >
-          <div className="brand">
+          {/* The project's homepage, in a new tab: leaving this one would
+              stop a streaming reply or a running calculation. */}
+          <a
+            className="brand"
+            href="https://goldilocks.ac.uk"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Goldilocks homepage (opens in a new tab)"
+            title="Goldilocks homepage"
+          >
             <div className="brand-icon">
-              <LogoImage alt="Goldilocks logo" />
+              <LogoImage alt="" />
             </div>
             {sbOpen && (
               <div className="brand-copy">
                 <span className="brand-name brand-ink">Goldilocks</span>
               </div>
             )}
-          </div>
+          </a>
           <button
             className="icon-btn"
             onClick={() => setSbOpen((open) => !open)}
