@@ -3,16 +3,8 @@
 // Checks what the tools leave behind -- the review card's core values (#74)
 // and its button, the bundle under Generated Files (#94) -- not what the
 // model says.
-import { expect, test, type Locator } from "@playwright/test";
-import { fixture, openApp, openGeneratedFiles, send } from "./helpers";
-
-// The full-page Workbench has a structure open: its Task control is enabled
-// and the Structure card's empty state is gone. Not its file name alone: the
-// card's "From this chat" list names the chat's files either way.
-async function expectStructureOpen(workbench: Locator): Promise<void> {
-  await expect(workbench.getByLabel("Task", { exact: true })).toBeEnabled({ timeout: 60_000 });
-  await expect(workbench.getByText("No structure selected")).toHaveCount(0);
-}
+import { expect, test } from "@playwright/test";
+import { expectStructureOpen, fixture, openApp, openGeneratedFiles, send } from "./helpers";
 
 test("open, review and generate from chat, all kept on reload", async ({ page }) => {
   const inspected: { structure_name: string }[] = [];
