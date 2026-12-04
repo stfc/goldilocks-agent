@@ -97,17 +97,23 @@ def is_spin_polarized(explain: dict) -> bool:
     return isinstance(value, dict) and value.get("spin_polarized") is True
 
 
+def ordering_applied(explain: dict) -> str | None:
+    """The magnetic ordering a spin-polarized review applied ('fm' unless
+    another was set)."""
+    magnetic = explain["records"]["magnetic"]
+    return (magnetic["value"].get("ordering") or {}).get("applied")
+
+
 def orderings_for_model(explain: dict, listing: dict | CoreFailure) -> dict:
     """For a spin-polarized review (#195): the magnetic ordering it applied
     and the tier that chose it, with every candidate core's
     `/magnetic-orderings` lists for the structure (label, formula, atom
-    count). The listing isn't ranked: the user ranks it with mMACE in DFT
-    Workbench, and that ranking doesn't reach the server before
-    goldilocks-core#298. The candidates' override values stay with core and
-    the panel. A listing core failed gives its reason instead."""
+    count). The listing isn't ranked: `dft_rank_magnetic_orderings` ranks it
+    once the user approves (#201). The candidates' override values stay with
+    core and the panel. A listing core failed gives its reason instead."""
     magnetic = explain["records"]["magnetic"]
     ordering = {
-        "applied": (magnetic["value"].get("ordering") or {}).get("applied"),
+        "applied": ordering_applied(explain),
         "source": (magnetic.get("field_sources") or {}).get(
             "magnetic_ordering", magnetic.get("source")
         ),

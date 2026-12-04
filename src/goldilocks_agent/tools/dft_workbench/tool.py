@@ -5,8 +5,9 @@ The tools mirror the panel's own actions, grouped by intent (design doc
 setting the panel shows, `dft_set` changes any of them (the Calculation
 form's code/task/HPC profile and every override control),
 `dft_review`/`dft_download_bundle` review and generate. A spin-polarized
-review also lists the structure's magnetic orderings (#195); the chat
-doesn't rank them (Junwen, 2026-11-16).
+review also lists the structure's magnetic orderings (#195), and
+`dft_rank_magnetic_orderings` ranks them with mMACE once the user approves
+(#201, Junwen 2026-12-04, reversing 2026-11-16's "the chat doesn't rank").
 
 Each works on the chat's own draft, kept on the server (`dft_drafts`,
 `dft_draft.py`), and calls goldilocks-core over HTTP (`core_api.py`). A
@@ -51,12 +52,13 @@ from goldilocks_agent.tools.chat_structures import (
     missing_structure_text,
 )
 from goldilocks_agent.tools.context import ToolContext
-from goldilocks_agent.tools.dft_workbench import bundles
+from goldilocks_agent.tools.dft_workbench import bundles, ranking
 from goldilocks_agent.tools.dft_workbench.review import (
     calculation_of,
     failure_text,
     findings_text,
     is_spin_polarized,
+    ordering_applied,
     orderings_for_model,
     review_for_model,
     structure_summary,
@@ -81,6 +83,9 @@ def structure_input(structure: ChatStructure) -> StructureInput:
 NO_STRUCTURE = (
     "No structure has been opened in DFT Workbench yet -- call dft_open_structure "
     "first."
+)
+NOT_SPIN_POLARIZED = (
+    "This calculation isn't spin-polarized, so it has no magnetic orderings to rank."
 )
 UNSETTLED = (
     "DFT Workbench's settings kept changing while this ran -- call the tool again."
@@ -323,6 +328,24 @@ async def dft_download_bundle(ctx: ToolContext) -> dict:
     }
 
 
+@_reports_core_failures
+async def dft_rank_magnetic_orderings(ctx: ToolContext) -> dict:
+    capabilities = await _capabilities(ctx)
+    _, draft = await _load(ctx)
+    if draft is None or draft.structure is None:
+        raise ValueError(NO_STRUCTURE)
+    explain = await ctx.core.explain(compute_request(draft, capabilities))
+    if not is_spin_polarized(explain):
+        raise ValueError(NOT_SPIN_POLARIZED)
+
+    def progress(status: dict) -> None:
+        label = ranking.status_label(status)
+        ctx.emit({"type": "tool_status", "tool": "dft_workbench", "label": label})
+
+    report = await ranking.rank(ctx.core, structure_request(draft.structure), progress)
+    return ranking.ranking_for_model(ordering_applied(explain), report)
+
+
 TOOL_SCHEMA: list[dict] = [
     {
         "type": "function",
@@ -435,8 +458,8 @@ TOOL_SCHEMA: list[dict] = [
                 "'fm' unless one was set) and the tier that chose it, and "
                 "every candidate goldilocks-core lists for the structure "
                 "(antiferromagnetic afm-<n>, ferrimagnetic fim-<n>), with "
-                "formula and atom count. They aren't ranked: the user ranks "
-                "them with mMACE in DFT Workbench's Magnetic Orderings card. "
+                "formula and atom count. They aren't ranked: "
+                "dft_rank_magnetic_orderings ranks them if the user wants. "
                 "To use the candidate the user chose, set its label as "
                 "magnetic_ordering with dft_set."
             ),
@@ -473,6 +496,32 @@ TOOL_SCHEMA: list[dict] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "dft_rank_magnetic_orderings",
+            "description": (
+                "Rank the magnetic orderings of the structure open in DFT "
+                "Workbench by energy with mMACE, a machine-learned potential "
+                "-- the ranking DFT Workbench's Magnetic Orderings card runs. "
+                "Only for a spin-polarized calculation, and only when the "
+                "user agrees to it or asks for it: the user confirms it in "
+                "a card before it runs, and it takes from seconds to a few "
+                "minutes, longer while other rankings are queued. Returns "
+                "the ordering applied now, and each candidate, lowest "
+                "energy first, with its energy per atom, how far above the "
+                "lowest it is, and whether goldilocks-core recommends it; "
+                "the user sees them in a card. It is a quick ML estimate, "
+                "not DFT. It changes nothing: to use the candidate the user "
+                "chose, set its label as magnetic_ordering with dft_set."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 TOOL_DISPATCH: dict[str, Callable[..., Awaitable]] = {
@@ -483,6 +532,7 @@ TOOL_DISPATCH: dict[str, Callable[..., Awaitable]] = {
         dft_set,
         dft_review,
         dft_download_bundle,
+        dft_rank_magnetic_orderings,
     )
 }
 
@@ -495,12 +545,16 @@ CONTEXT_TOOLS: set[str] = set(TOOL_DISPATCH)
 # said. Never a parameter -- the model could invent one.
 ORIGIN_AUDITED: set[str] = {"dft_set"}
 
-# No confirmation gate on any of these -- unlike MLIP Playground's real local
-# compute, nothing here is consequential *to the user's machine* until they
-# themselves click a Download button, which browsers already force to be a
-# direct, unavoidable click. A chat-level "Run it" card ahead of that would
-# just be a second, redundant click gating nothing real -- 2026-09-25,
-# removed after exactly that friction was flagged in real use.
-CONFIRMATION_REQUIRED: set[str] = set()
+# Only the ranking needs the user's confirmation (#201): it runs mMACE on
+# goldilocks-core's GPU queue for seconds to minutes, as MLIP Playground's
+# runs do. Nothing else here is consequential until the user clicks a
+# Download button, which browsers already force to be a direct click; a
+# "Run it" card ahead of that gated nothing real and was removed after it
+# was flagged in real use (2026-09-25).
+CONFIRMATION_REQUIRED: set[str] = {"dft_rank_magnetic_orderings"}
 
-CONFIRMATION_LABELS: dict[str, Callable[[dict], str]] = {}
+CONFIRMATION_LABELS: dict[str, Callable[[dict], str]] = {
+    "dft_rank_magnetic_orderings": lambda args: (
+        "Rank the magnetic orderings of the structure open in DFT Workbench with mMACE?"
+    ),
+}

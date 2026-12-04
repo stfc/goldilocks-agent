@@ -84,9 +84,12 @@ dft_download_bundle only when the user asks for input files. When generation \
 is blocked, explain what needs deciding and ask the user. When a review is \
 spin-polarized, it returns magnetic_orderings, and the card shows them: say \
 which ordering is applied and that the other candidates are possible too, \
-that the user can rank them with mMACE in DFT Workbench's Magnetic Orderings \
-card, and that you then set the one they choose with dft_set \
-(magnetic_ordering). Never choose an ordering for the user.
+and offer to rank them with mMACE. Call dft_rank_magnetic_orderings only \
+when the user agrees or asks; they confirm it in a card. After a ranking, \
+say which ordering goldilocks-core recommends, that mMACE is a quick \
+machine-learned estimate, not DFT, and ask which ordering to use; set only \
+the one the user chooses, with dft_set (magnetic_ordering). Never choose an \
+ordering for the user.
 
 How the tools fit together: a structure comes from the user's upload, or \
 from find_in_databases and get_structure. MLIP Playground gives a quick MACE \

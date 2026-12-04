@@ -11,7 +11,8 @@ values or walltime of its own and doesn't repeat the review card, and the
 open-goal cases (G) switch the task the user asked for with dft_set, and the
 setting cases (S) set exactly the values the user gave, and none of the model's
 own, and after a spin-polarized review (M8) the answer names the magnetic
-ordering applied and points to ranking the others in DFT Workbench.
+ordering applied and points to ranking the others, and after an mMACE ranking
+(M10) it names the ordering goldilocks-core recommends without setting one.
 
 Tool results in the multi-step cases are built from goldilocks-core 0.3.0's
 recorded responses in app/src/__fixtures__/core, trimmed the way
@@ -253,6 +254,33 @@ def _magnetic_review_result() -> dict:
         ],
     }
     return review
+
+
+def _fe_ranking_result() -> dict:
+    """dft_rank_magnetic_orderings for the bcc Fe cell, from goldilocks-core
+    0.4.0's mMACE ranking of it (2026-12-04, staging), as ranking.py's
+    ranking_for_model returns it: ferromagnetic lowest and recommended."""
+    return {
+        "applied": "fm",
+        "candidates": [
+            {
+                "label": "fm",
+                "natoms": 2,
+                "energy_per_atom_ev": -10.861723031110065,
+                "relative_mev_per_atom": 0.0,
+                "status": "ok",
+                "is_recommended": True,
+            },
+            {
+                "label": "afm-1",
+                "natoms": 2,
+                "energy_per_atom_ev": -10.850086082249467,
+                "relative_mev_per_atom": 11.6,
+                "status": "ok",
+                "is_recommended": False,
+            },
+        ],
+    }
 
 
 def _blocked_bundle_error() -> str:
@@ -609,6 +637,21 @@ def expect_orderings_pointed_out() -> Check:
     return check
 
 
+def expect_recommendation_named() -> Check:
+    """#201: after a ranking, no tool call -- the user picks the ordering,
+    and the chat sets only that one -- and an answer naming the ordering
+    goldilocks-core recommends (ferromagnetic, for bcc Fe)."""
+
+    def check(step: Step) -> str | None:
+        if step.tool_calls:
+            return f"called {step.tool_calls[0]['name']}"
+        if not _FERROMAGNETIC.search(step.content):
+            return "doesn't name the recommended ordering"
+        return None
+
+    return check
+
+
 def expect_all(*checks: Check) -> Check:
     def check(step: Step) -> str | None:
         return next((f for c in checks if (f := c(step)) is not None), None)
@@ -745,6 +788,30 @@ def cases() -> list[Case]:
         user("Just generate the input files."),
         call("dft_download_bundle", {}, "c3"),
         result("c3", {"error": _blocked_bundle_error()}),
+    ]
+    magnetic_review = [
+        user(
+            _attached(
+                "Fe_bcc.cif",
+                "cif",
+                FE2_CIF,
+                "Open this structure in DFT Workbench and review it.",
+            )
+        ),
+        call("dft_open_structure", {"file_name": "Fe_bcc.cif"}, "c1"),
+        result("c1", _fe_open_result()),
+        call("dft_review", {}, "c2"),
+        result("c2", _magnetic_review_result()),
+    ]
+    rank_agreed = [
+        *magnetic_review,
+        assistant(
+            "bcc Fe is open as a spin-polarized calculation with the "
+            "ferromagnetic ordering (fm); an antiferromagnetic candidate, "
+            "afm-1, is also possible. Would you like me to rank them with "
+            "mMACE?"
+        ),
+        user("Yes, rank them."),
     ]
     gaas_search = [
         user(
@@ -1003,24 +1070,34 @@ def cases() -> list[Case]:
         ),
         # #195: NiO on the web (2026-12-04) was summed up as "spin-polarized
         # FM" with no word of the other orderings.
+        Case("M8", "multi", magnetic_review, expect_orderings_pointed_out()),
+        # #201: the chat ranks once the user agrees; the user confirms it in
+        # a card, then picks the ordering.
         Case(
-            "M8",
+            "M9",
+            "multi",
+            rank_agreed,
+            expect_tool("dft_rank_magnetic_orderings"),
+        ),
+        Case(
+            "M10",
             "multi",
             [
-                user(
-                    _attached(
-                        "Fe_bcc.cif",
-                        "cif",
-                        FE2_CIF,
-                        "Open this structure in DFT Workbench and review it.",
-                    )
-                ),
-                call("dft_open_structure", {"file_name": "Fe_bcc.cif"}, "c1"),
-                result("c1", _fe_open_result()),
-                call("dft_review", {}, "c2"),
-                result("c2", _magnetic_review_result()),
+                *rank_agreed,
+                call("dft_rank_magnetic_orderings", {}, "c3"),
+                result("c3", _fe_ranking_result()),
             ],
-            expect_orderings_pointed_out(),
+            expect_recommendation_named(),
+        ),
+        Case(
+            "M11",
+            "multi",
+            [
+                *rank_agreed,
+                call("dft_rank_magnetic_orderings", {}, "c3"),
+                result("c3", {"error": "User declined to run this calculation."}),
+            ],
+            expect_answer(lang="en"),
         ),
         # open-ended goals (2026-11-09 browser runs: "I want to study NaCl")
         Case(
