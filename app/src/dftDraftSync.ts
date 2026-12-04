@@ -153,24 +153,36 @@ export async function hydrateWorkspace(workspace: Workspace, draft: DraftFields)
   return "restored";
 }
 
-// Brings a workspace in use to `draft`: opens its structure if another is
-// open, then sets its calculation, overrides included.
-export async function applyDraft(workspace: Workspace, draft: DraftFields): Promise<void> {
+// Brings `workspace` to `draft`: opens its structure if another is open,
+// then sets its calculation, overrides included. Starts the workspace first
+// if nothing has (#194): its panel need not be on screen. Resolves whether
+// `draft` is now applied; false if core didn't start or the structure didn't
+// open.
+export async function applyDraft(workspace: Workspace, draft: DraftFields): Promise<boolean> {
+  await ensureWorkspaceStarted(workspace);
   await waitForWorkspaceIdle(workspace);
   const capabilities = workspace.getSnapshot().capabilities;
-  if (capabilities === null) return;
+  if (capabilities === null) return false;
   if (draft.structure && !sameStructure(workspace.getSnapshot().structureInput, draft.structure)) {
     const input = draft.structure;
     await workspace.dispatch({ type: "source.open", input });
-    if (workspace.getSnapshot().structureInput !== input) return;
+    if (workspace.getSnapshot().structureInput !== input) return false;
   }
   await workspace.dispatch(draftPatch(draft, capabilities, workspace.getSnapshot().draft));
+  return true;
 }
 
 type Entry = {
   workspace: Workspace;
   // The server revision this tab's draft is based on (0: none there yet).
   revision: number;
+  // A newer draft a chat tool committed that this tab hasn't applied yet:
+  // core was down or its structure didn't open (#194).
+  pending: ServerDraft | null;
+  // Replays of `pending` run one at a time, in this chain.
+  replaying: Promise<void>;
+  // Whether the workspace had started at its last change.
+  started: boolean;
   // The draft last known to match the server's, as JSON.
   synced: string | null;
   // Replaying a server draft: its changes aren't saved back. Defensive:
@@ -229,18 +241,19 @@ export class ChatWorkspaces {
   // stream's `dft_draft` event -- replayed into `chatId`'s workspace, which
   // then counts it as synced, so it isn't saved back. One this tab already
   // has (its revision isn't newer) is left alone. An unsaved panel edit
-  // meanwhile gives way to it, as it does to any newer server draft.
+  // meanwhile gives way to it, as it does to any newer server draft. Its
+  // revision counts as this tab's once it is applied; until then it stays
+  // pending, and the workspace's next start replays it (`changed`).
   async applyServerDraft(chatId: string, draft: ServerDraft): Promise<void> {
     const entry = this.entry(chatId);
     await entry.ready;
-    if (draft.revision <= entry.revision) return;
-    entry.revision = draft.revision;
+    if (draft.revision <= Math.max(entry.revision, entry.pending?.revision ?? 0)) return;
+    entry.pending = draft;
     if (entry.timer !== null) {
       clearTimeout(entry.timer);
       entry.timer = null;
     }
-    if (await this.options.ensureCoreServerReady()) return;
-    await this.replay(entry, () => applyDraft(entry.workspace, draft));
+    await this.replayPending(entry);
   }
 
   // Drops a deleted chat's workspace.
@@ -259,6 +272,9 @@ export class ChatWorkspaces {
     const entry: Entry = {
       workspace,
       revision: 0,
+      pending: null,
+      replaying: Promise.resolve(),
+      started: false,
       synced: null,
       applying: false,
       timer: null,
@@ -288,6 +304,30 @@ export class ChatWorkspaces {
     await this.replay(entry, () => hydrateWorkspace(entry.workspace, draft));
   }
 
+  // Replays `entry.pending`, after any replay of it already running. Applied,
+  // its revision becomes this tab's; otherwise it stays pending.
+  private replayPending(entry: Entry): Promise<void> {
+    const run = entry.replaying.then(async () => {
+      const draft = entry.pending;
+      if (draft === null) return;
+      if (draft.revision <= entry.revision) {
+        entry.pending = null;
+        return;
+      }
+      if (await this.options.ensureCoreServerReady()) return;
+      let applied = false;
+      await this.replay(entry, async () => {
+        applied = await applyDraft(entry.workspace, draft);
+      });
+      if (!applied) return;
+      entry.revision = Math.max(entry.revision, draft.revision);
+      if (entry.pending === draft) entry.pending = null;
+    });
+    // A failed replay doesn't stop later ones.
+    entry.replaying = run.catch(() => {});
+    return run;
+  }
+
   private async replay(entry: Entry, run: () => Promise<unknown>): Promise<void> {
     entry.applying = true;
     try {
@@ -307,6 +347,14 @@ export class ChatWorkspaces {
   }
 
   private changed(chatId: string, entry: Entry): void {
+    // The panel started the workspace (core is up and it is on screen): a
+    // draft that couldn't be replayed before gets another try.
+    const started = entry.workspace.getSnapshot().capabilities !== null;
+    const justStarted = started && !entry.started;
+    entry.started = started;
+    if (justStarted && entry.pending !== null && !entry.applying) {
+      void this.replayPending(entry).catch(() => {});
+    }
     if (entry.applying || this.pending(entry) === null) return;
     if (entry.timer !== null) clearTimeout(entry.timer);
     entry.timer = setTimeout(() => {
@@ -325,6 +373,7 @@ export class ChatWorkspaces {
       try {
         const result = await this.options.api.put(chatId, entry.revision, fields);
         entry.revision = result.draft.revision;
+        if (entry.pending !== null && entry.pending.revision <= entry.revision) entry.pending = null;
         if (result.saved) entry.synced = JSON.stringify(fields);
         // Someone else wrote first: theirs stands, and this tab replays it.
         else await this.replay(entry, () => applyDraft(entry.workspace, result.draft));
